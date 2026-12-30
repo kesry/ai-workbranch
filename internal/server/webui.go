@@ -167,6 +167,9 @@ func (s *Server) closeIdleWebUI(now time.Time) bool {
 	if !cfg.WebUIEnabled {
 		return false
 	}
+	if cfg.WebUIIdleMinutes == 0 {
+		return false
+	}
 	idle := time.Duration(cfg.WebUIIdleMinutes) * time.Minute
 	last := time.Unix(0, s.webuiLastAccess.Load())
 	if now.Sub(last) < idle {

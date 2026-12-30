@@ -167,4 +167,19 @@ func TestCloseIdleWebUI(t *testing.T) {
 	if s.store.Get().WebUIEnabled {
 		t.Fatal("WebUI 应已关闭")
 	}
+
+	// 0 表示不自动关闭。
+	cfg = s.store.Get()
+	cfg.WebUIEnabled = true
+	cfg.WebUIIdleMinutes = 0
+	if err := s.store.Set(cfg); err != nil {
+		t.Fatal(err)
+	}
+	s.webuiLastAccess.Store(now.Add(-24 * time.Hour).UnixNano())
+	if s.closeIdleWebUI(now) {
+		t.Fatal("空闲时间为 0 时不应自动关闭")
+	}
+	if !s.store.Get().WebUIEnabled {
+		t.Fatal("WebUI 应保持打开")
+	}
 }

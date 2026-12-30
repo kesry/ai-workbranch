@@ -203,7 +203,6 @@
     var webuiOpen = !!(state.settings && state.settings.webui_enabled);
     $('webuiStatus').textContent = webuiOpen ? '已打开' : '已关闭';
     $('webuiToggle').checked = webuiOpen;
-    $('settingsWebuiToggle').checked = webuiOpen;
     renderProjects();
     renderBackups();
     if (!settingsLoaded) {
@@ -506,14 +505,12 @@
     function setWebUI(open) {
       if (state && state.settings) state.settings.webui_enabled = open;
       $('webuiToggle').checked = open;
-      $('settingsWebuiToggle').checked = open;
       $('webuiStatus').textContent = open ? '已打开' : '已关闭';
       api(open ? '/api/webui/open' : '/api/webui/close', { method: 'POST', body: '{}' })
         .then(function () { toast(open ? 'UI 已打开' : 'UI 已关闭'); loadState(); })
         .catch(function (err) { toast(err.message, true); loadState(); });
     }
     $('webuiToggle').addEventListener('change', function () { setWebUI(this.checked); });
-    $('settingsWebuiToggle').addEventListener('change', function () { setWebUI(this.checked); });
 
     document.querySelectorAll('.tab').forEach(function (btn) {
       btn.addEventListener('click', function () {

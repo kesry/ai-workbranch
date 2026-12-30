@@ -30,6 +30,14 @@ func TestDefaultAndNormalize(t *testing.T) {
 	if c.BackupRetentionDays != 1 {
 		t.Fatalf("保留天数应至少为 1，得到 %d", c.BackupRetentionDays)
 	}
+	c.WebUIIdleMinutes = 0
+	if err := c.Validate(); err != nil {
+		t.Fatalf("WebUI 空闲时间 0 应表示不自动关闭: %v", err)
+	}
+	c.WebUIIdleMinutes = -1
+	if err := c.Validate(); err == nil {
+		t.Fatal("WebUI 空闲时间负数应被拒绝")
+	}
 }
 
 func TestStoreRoundTrip(t *testing.T) {

@@ -112,13 +112,8 @@
           <small>WebUI 端口（48988）根路径展示的项目；API 仍按 /workbuddy/v1、/marvis/v1 子路径访问。</small>
         </label>
         <label>WebUI 空闲自动关闭（分钟）
-          <input id="webuiIdle" type="number" min="1" max="1440" required>
-          <small>WebUI 默认不打开；打开后超过该时间无访问会自动关闭，需要重新从控制台打开。</small>
-        </label>
-        <label class="switch-row">
-          <input id="settingsWebuiToggle" type="checkbox">
-          <span>访问UI</span>
-          <small>UI 默认不打开；也可以在这里手动打开/关闭，空闲超时会自动关闭。</small>
+          <input id="webuiIdle" type="number" min="0" max="1440" required>
+          <small>WebUI 默认不打开；打开后超过该时间无访问会自动关闭，设为 0 表示不自动关闭。</small>
         </label>
         <div class="form-actions">
           <button type="submit" class="btn primary">保存设置</button>
