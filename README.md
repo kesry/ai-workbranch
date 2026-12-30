@@ -110,6 +110,8 @@ docker logs ai-workbranch | grep 控制台登录密码
 
 WebUI 端口在未登录时会跳转到 `:48987/login`，登录后跳回；因为同 host，会话 cookie 可以共用。
 
+注意：浏览器 cookie 不按端口隔离，`48987` 和 `48988` 共享同一 host 的 cookie。当前两个项目的 WebUI 主要使用 localStorage；如果以后接入的项目使用同名 cookie，切换 WebUI 项目时可能串用，需要在代理层按项目隔离 cookie 名。
+
 ## 数据目录
 
 容器内数据目录为 `/data`：
