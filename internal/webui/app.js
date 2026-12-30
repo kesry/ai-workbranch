@@ -242,7 +242,7 @@
       parts.push('<div class="card-head"><div><div class="card-title">' + esc(p.name) + '</div>' +
         '<div class="card-repo"><a href="' + esc(p.repo_url) + '" target="_blank" rel="noopener">' + esc(p.repo) + '</a>' +
         (p.custom_repo ? ' <span class="badge">自定义仓库</span>' : '') +
-        (isCurrent ? ' <span class="badge">当前 WebUI</span>' : '') + '</div></div>' +
+        '</div></div>' +
         '<span class="pill ' + esc(pillClass) + '">' + esc(label) + '</span></div>');
       parts.push('<div class="card-desc">' + esc(p.description) + '</div>');
       parts.push('<div class="meta-row"><span class="path">' + esc(p.subpath) + '/</span>' +
@@ -275,10 +275,11 @@
         parts.push('<button class="btn primary" data-action="install" data-id="' + esc(p.id) + '">安装</button>');
         parts.push('<button class="btn" data-action="settings" data-id="' + esc(p.id) + '">设置</button>');
       } else {
+        parts.push('<label class="radio-inline" title="设为当前 WebUI">' +
+          '<input type="radio" name="webuiProject" value="' + esc(p.id) + '"' + (isCurrent ? ' checked' : '') + '>' +
+          '<span>当前 WebUI</span></label>');
         if (isCurrent) {
-          parts.push('<a class="btn" href="' + esc(webuiURL()) + '" target="_blank" rel="noopener">打开 WebUI</a>');
-        } else {
-          parts.push('<button class="btn" data-action="webui" data-id="' + esc(p.id) + '">设为当前 WebUI</button>');
+          parts.push('<a class="btn" href="/webui/open" target="_blank" rel="noopener">打开 WebUI</a>');
         }
         if (p.update_available) {
           parts.push('<button class="btn primary" data-action="update" data-id="' + esc(p.id) + '">更新到 ' + esc(p.latest_version) + '</button>');
@@ -536,6 +537,14 @@
       var btn = ev.target.closest('button[data-action]');
       if (!btn) return;
       projectAction(btn.dataset.id, btn.dataset.action);
+    });
+
+    $('projectList').addEventListener('change', function (ev) {
+      var input = ev.target.closest('input[type=radio][name=webuiProject]');
+      if (!input) return;
+      api('/api/webui/active', { method: 'POST', body: JSON.stringify({ project: input.value }) })
+        .then(function () { toast('已设为当前 WebUI 项目'); loadState(); })
+        .catch(function (err) { toast(err.message, true); loadState(); });
     });
 
     $('backupList').addEventListener('click', function (ev) {

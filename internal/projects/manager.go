@@ -37,6 +37,8 @@ type InstalledInfo struct {
 	AssetName   string    `json:"asset_name"`
 	InstalledAt time.Time `json:"installed_at"`
 	ReleaseURL  string    `json:"release_url"`
+	// Stopped 表示用户手动停止了项目；网关重启后不应自动启动。
+	Stopped bool `json:"stopped,omitempty"`
 }
 
 // State 是返回给控制台的项目状态。
@@ -199,9 +201,9 @@ func (m *Manager) StartAll() {
 	for _, id := range m.order {
 		p := m.projects[id]
 		p.mu.Lock()
-		installed := p.installed != nil
+		shouldStart := p.installed != nil && !p.installed.Stopped
 		p.mu.Unlock()
-		if installed {
+		if shouldStart {
 			if err := m.Start(id); err != nil {
 				m.logger.Printf("[%s] 自动启动失败: %v", id, err)
 			}
@@ -209,10 +211,15 @@ func (m *Manager) StartAll() {
 	}
 }
 
-// Shutdown 停止所有项目进程。
+// Shutdown 停止所有项目进程，但不改变用户设置的“停止/运行”状态。
 func (m *Manager) Shutdown() {
 	for _, id := range m.order {
-		_ = m.Stop(id)
+		p := m.projects[id]
+		p.mu.Lock()
+		if p.busy == "" {
+			_ = m.stopLocked(p)
+		}
+		p.mu.Unlock()
 	}
 }
 
@@ -343,7 +350,16 @@ func (m *Manager) Start(id string) error {
 	if p.busy != "" {
 		return ErrBusy
 	}
-	return m.startLocked(p, true)
+	if err := m.startLocked(p, true); err != nil {
+		return err
+	}
+	if p.installed != nil && p.installed.Stopped {
+		p.installed.Stopped = false
+		if err := m.saveState(id, p.installed); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Stop 停止项目。
@@ -357,7 +373,16 @@ func (m *Manager) Stop(id string) error {
 	if p.busy != "" {
 		return ErrBusy
 	}
-	return m.stopLocked(p)
+	if err := m.stopLocked(p); err != nil {
+		return err
+	}
+	if p.installed != nil && !p.installed.Stopped {
+		p.installed.Stopped = true
+		if err := m.saveState(id, p.installed); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Restart 重启项目。
@@ -377,7 +402,16 @@ func (m *Manager) Restart(id string) error {
 	if err := m.stopLocked(p); err != nil {
 		return err
 	}
-	return m.startLocked(p, true)
+	if err := m.startLocked(p, true); err != nil {
+		return err
+	}
+	if p.installed.Stopped {
+		p.installed.Stopped = false
+		if err := m.saveState(id, p.installed); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (m *Manager) startProject(p *project, resetRestarts bool) error {
@@ -464,7 +498,7 @@ func (m *Manager) wait(p *project, cmd *exec.Cmd, gen int, done chan struct{}) {
 			p.lastError = "进程已退出"
 		}
 	}
-	canRestart := unexpected && p.installed != nil && p.restarts < maxAutoRestarts
+	canRestart := unexpected && p.installed != nil && !p.installed.Stopped && p.restarts < maxAutoRestarts
 	if canRestart {
 		p.restarts++
 	}
@@ -474,7 +508,7 @@ func (m *Manager) wait(p *project, cmd *exec.Cmd, gen int, done chan struct{}) {
 	}
 	time.Sleep(5 * time.Second)
 	p.mu.Lock()
-	if p.gen != gen || p.cmd != nil || p.installed == nil {
+	if p.gen != gen || p.cmd != nil || p.installed == nil || p.installed.Stopped {
 		p.mu.Unlock()
 		return
 	}
@@ -761,6 +795,7 @@ func (m *Manager) installFiles(p *project, newRoot string, rel *releases.Release
 	p.mu.Lock()
 	prev := p.installed
 	p.mu.Unlock()
+	wasStopped := prev != nil && prev.Stopped
 	hadOld := false
 	if _, err := os.Stat(appDir); err == nil {
 		if err := os.Rename(appDir, oldDir); err != nil {
@@ -798,6 +833,7 @@ func (m *Manager) installFiles(p *project, newRoot string, rel *releases.Release
 		AssetName:   asset.Name,
 		InstalledAt: time.Now(),
 		ReleaseURL:  rel.HTMLURL,
+		Stopped:     wasStopped,
 	}
 	p.mu.Lock()
 	p.installed = info
@@ -806,9 +842,11 @@ func (m *Manager) installFiles(p *project, newRoot string, rel *releases.Release
 		rollback()
 		return err
 	}
-	if err := m.startProject(p, true); err != nil {
-		rollback()
-		return fmt.Errorf("项目文件已就位但启动失败: %w", err)
+	if !wasStopped {
+		if err := m.startProject(p, true); err != nil {
+			rollback()
+			return fmt.Errorf("项目文件已就位但启动失败: %w", err)
+		}
 	}
 	_ = os.RemoveAll(oldDir)
 	return nil
