@@ -107,6 +107,29 @@
   </div>
 </div>
 
+<div id="projectSettingsModal" class="modal hidden">
+  <div class="modal-card">
+    <div class="modal-head">
+      <h3 id="psTitle">项目设置</h3>
+      <button id="psClose" class="btn ghost">关闭</button>
+    </div>
+    <form id="psForm" class="settings ps-form">
+      <label>仓库地址
+        <input id="psRepo" type="text" placeholder="owner/repo 或 https://github.com/owner/repo">
+        <small id="psRepoHint"></small>
+      </label>
+      <label>启动命令（留空使用默认命令）
+        <textarea id="psStart" rows="3" placeholder="留空使用默认命令"></textarea>
+        <small id="psStartHint"></small>
+      </label>
+      <div class="form-actions">
+        <button type="submit" class="btn primary">保存</button>
+        <span id="psMsg" class="hint"></span>
+      </div>
+    </form>
+  </div>
+</div>
+
 <div id="toast" class="toast hidden"></div>
 <script src="/app.js"></script>
 </body>

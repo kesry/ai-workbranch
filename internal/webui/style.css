@@ -224,7 +224,7 @@ main { padding: 20px 28px 48px; max-width: 1280px; margin: 0 auto; }
 .settings { display: flex; flex-direction: column; gap: 20px; max-width: 720px; }
 .settings label { display: flex; flex-direction: column; gap: 8px; font-size: 14px; }
 .settings small { color: var(--muted); font-size: 12px; line-height: 1.6; }
-.settings input[type=text], .settings input[type=time], .settings input[type=number] {
+.settings input[type=text], .settings input[type=time], .settings input[type=number], .settings textarea {
   width: 100%;
   padding: 10px 12px;
   border-radius: 9px;
@@ -234,6 +234,12 @@ main { padding: 20px 28px 48px; max-width: 1280px; margin: 0 auto; }
   font-size: 14px;
   outline: none;
 }
+.settings textarea {
+  resize: vertical;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  line-height: 1.5;
+}
+.ps-form { padding: 18px; max-width: none; }
 .settings input:focus { border-color: var(--accent); }
 .inline { display: flex; gap: 8px; }
 .inline input { flex: 1; }

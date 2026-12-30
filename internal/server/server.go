@@ -157,6 +157,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/check-updates", s.requireAuth(s.handleCheckUpdates))
 	s.mux.HandleFunc("POST /api/projects/{id}/{action}", s.requireAuth(s.handleProjectAction))
 	s.mux.HandleFunc("GET /api/projects/{id}/logs", s.requireAuth(s.handleLogs))
+	s.mux.HandleFunc("GET /api/projects/{id}/settings", s.requireAuth(s.handleGetProjectSettings))
+	s.mux.HandleFunc("PUT /api/projects/{id}/settings", s.requireAuth(s.handlePutProjectSettings))
 	s.mux.HandleFunc("GET /api/backups", s.requireAuth(s.handleBackups))
 	s.mux.HandleFunc("POST /api/backups/run", s.requireAuth(s.handleBackupRun))
 	s.mux.HandleFunc("GET /api/backups/download", s.requireAuth(s.handleBackupDownload))
@@ -361,6 +363,58 @@ func (s *Server) handleLogs(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.Write([]byte(logs))
+}
+
+func (s *Server) handleGetProjectSettings(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	def, ok := projects.DefinitionByID(id)
+	if !ok {
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": "项目不存在"})
+		return
+	}
+	ov, err := s.pm.GetOverride(id)
+	if err != nil {
+		writeJSON(w, statusForError(err), map[string]any{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"repo":                  ov.Repo,
+		"start_command":         ov.StartCommand,
+		"default_repo":          def.Repo,
+		"default_start_command": projects.DefaultStartCommand(def),
+	})
+}
+
+func (s *Server) handlePutProjectSettings(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	def, ok := projects.DefinitionByID(id)
+	if !ok {
+		writeJSON(w, http.StatusNotFound, map[string]any{"error": "项目不存在"})
+		return
+	}
+	var req struct {
+		Repo         string `json:"repo"`
+		StartCommand string `json:"start_command"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "请求格式错误"})
+		return
+	}
+	ov, err := s.pm.SetOverride(id, projects.Override{Repo: req.Repo, StartCommand: req.StartCommand})
+	if err != nil {
+		status := http.StatusBadRequest
+		if errors.Is(err, projects.ErrNotFound) {
+			status = http.StatusNotFound
+		}
+		writeJSON(w, status, map[string]any{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"repo":                  ov.Repo,
+		"start_command":         ov.StartCommand,
+		"default_repo":          def.Repo,
+		"default_start_command": projects.DefaultStartCommand(def),
+	})
 }
 
 func (s *Server) handleBackups(w http.ResponseWriter, r *http.Request) {

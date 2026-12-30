@@ -44,7 +44,12 @@ type State struct {
 	ID              string `json:"id"`
 	Name            string `json:"name"`
 	Repo            string `json:"repo"`
+	DefaultRepo     string `json:"default_repo"`
 	RepoURL         string `json:"repo_url"`
+	CustomRepo      bool   `json:"custom_repo"`
+	StartCommand    string `json:"start_command,omitempty"`
+	DefaultStart    string `json:"default_start_command"`
+	CustomStart     bool   `json:"custom_start"`
 	Subpath         string `json:"subpath"`
 	Port            int    `json:"port"`
 	Description     string `json:"description"`
@@ -68,34 +73,39 @@ type project struct {
 	def        Definition
 	projectDir string
 
-	mu          sync.Mutex
-	installed   *InstalledInfo
-	latest      *releases.Release
-	lastChecked time.Time
-	checkErr    string
-	busy        string
-	progress    string
-	lastError   string
-	cmd         *exec.Cmd
-	logFile     *os.File
-	done        chan struct{}
-	gen         int
-	running     bool
-	stopping    bool
-	restarts    int
+	mu           sync.Mutex
+	installed    *InstalledInfo
+	latest       *releases.Release
+	lastChecked  time.Time
+	checkErr     string
+	busy         string
+	progress     string
+	lastError    string
+	cmd          *exec.Cmd
+	logFile      *os.File
+	done         chan struct{}
+	gen          int
+	running      bool
+	stopping     bool
+	restarts     int
+	repoOverride string
+	startCommand string
 }
 
 // Manager 管理所有项目。
 type Manager struct {
-	dataDir    string
-	store      *config.Store
-	gh         *releases.Client
-	logger     *log.Logger
-	projects   map[string]*project
-	order      []string
-	checkMu    sync.Mutex
-	lastCheck  time.Time
-	httpClient *http.Client
+	dataDir       string
+	store         *config.Store
+	gh            *releases.Client
+	logger        *log.Logger
+	projects      map[string]*project
+	order         []string
+	checkMu       sync.Mutex
+	lastCheck     time.Time
+	httpClient    *http.Client
+	overrideMu    sync.Mutex
+	overrides     map[string]Override
+	overridesPath string
 }
 
 // NewManager 初始化项目管理器，并加载已安装状态。
@@ -106,12 +116,14 @@ func NewManager(dataDir string, store *config.Store, gh *releases.Client) (*Mana
 		}
 	}
 	m := &Manager{
-		dataDir:    dataDir,
-		store:      store,
-		gh:         gh,
-		logger:     log.Default(),
-		projects:   map[string]*project{},
-		httpClient: &http.Client{Timeout: 1500 * time.Millisecond},
+		dataDir:       dataDir,
+		store:         store,
+		gh:            gh,
+		logger:        log.Default(),
+		projects:      map[string]*project{},
+		httpClient:    &http.Client{Timeout: 1500 * time.Millisecond},
+		overrides:     map[string]Override{},
+		overridesPath: filepath.Join(dataDir, "project-overrides.json"),
 	}
 	for _, d := range Definitions() {
 		p := &project{def: d, projectDir: filepath.Join(dataDir, "projects", d.ID)}
@@ -122,6 +134,9 @@ func NewManager(dataDir string, store *config.Store, gh *releases.Client) (*Mana
 				p.installed = info
 			}
 		}
+	}
+	if err := m.loadOverrides(); err != nil {
+		return nil, fmt.Errorf("加载项目自定义设置失败: %w", err)
 	}
 	return m, nil
 }
@@ -234,21 +249,30 @@ func (m *Manager) List() []State {
 	for _, id := range m.order {
 		p := m.projects[id]
 		p.mu.Lock()
+		repo := p.def.Repo
+		if p.repoOverride != "" {
+			repo = p.repoOverride
+		}
 		st := State{
-			ID:          p.def.ID,
-			Name:        p.def.Name,
-			Repo:        p.def.Repo,
-			RepoURL:     "https://github.com/" + p.def.Repo,
-			Subpath:     p.def.Subpath,
-			Port:        p.def.Port,
-			Description: p.def.Description,
-			Installed:   p.installed != nil,
-			Running:     p.running,
-			Busy:        p.busy,
-			Progress:    p.progress,
-			LastError:   p.lastError,
-			CheckError:  p.checkErr,
-			OpenURL:     p.def.Subpath + "/",
+			ID:           p.def.ID,
+			Name:         p.def.Name,
+			Repo:         repo,
+			DefaultRepo:  p.def.Repo,
+			RepoURL:      "https://github.com/" + repo,
+			CustomRepo:   p.repoOverride != "",
+			StartCommand: p.startCommand,
+			DefaultStart: DefaultStartCommand(p.def),
+			CustomStart:  p.startCommand != "",
+			Subpath:      p.def.Subpath,
+			Port:         p.def.Port,
+			Description:  p.def.Description,
+			Installed:    p.installed != nil,
+			Running:      p.running,
+			Busy:         p.busy,
+			Progress:     p.progress,
+			LastError:    p.lastError,
+			CheckError:   p.checkErr,
+			OpenURL:      p.def.Subpath + "/",
 		}
 		if p.installed != nil {
 			st.Version = p.installed.Version
@@ -375,7 +399,7 @@ func (m *Manager) startLocked(p *project, resetRestarts bool) error {
 	if err != nil {
 		return err
 	}
-	cmd, err := m.buildCommand(p.def, appDir)
+	cmd, err := m.buildCommand(p, appDir)
 	if err != nil {
 		logFile.Close()
 		return err
@@ -479,8 +503,15 @@ func (m *Manager) stopLocked(p *project) error {
 	return nil
 }
 
-func (m *Manager) buildCommand(def Definition, appDir string) (*exec.Cmd, error) {
-	baseEnv := append(os.Environ(), "TZ=Asia/Shanghai", "PYTHONUNBUFFERED=1")
+func (m *Manager) buildCommand(p *project, appDir string) (*exec.Cmd, error) {
+	def := p.def
+	baseEnv := m.projectEnv(p, appDir)
+	if p.startCommand != "" {
+		cmd := exec.Command("sh", "-c", p.startCommand)
+		cmd.Dir = appDir
+		cmd.Env = baseEnv
+		return cmd, nil
+	}
 	switch def.ID {
 	case "workbuddy2api-hub":
 		dataDir := m.dataDirFor(def.ID)
@@ -491,28 +522,47 @@ func (m *Manager) buildCommand(def Definition, appDir string) (*exec.Cmd, error)
 			"--usage-dir", filepath.Join(dataDir, "usage"),
 		)
 		cmd.Dir = appDir
-		cmd.Env = append(baseEnv,
-			"HOST=127.0.0.1",
-			"PORT="+strconv.Itoa(def.Port),
-			"WB_DOCKER_UPGRADE=1",
-		)
+		cmd.Env = baseEnv
 		return cmd, nil
 	case "marvis-proxy":
-		dataDir := m.dataDirFor(def.ID)
 		cmd := exec.Command("sh", "deploy/docker/entrypoint.sh")
 		cmd.Dir = appDir
-		cmd.Env = append(baseEnv,
-			"APP_DIR="+appDir,
+		cmd.Env = baseEnv
+		return cmd, nil
+	default:
+		return nil, fmt.Errorf("未知项目 %s", def.ID)
+	}
+}
+
+func (m *Manager) projectEnv(p *project, appDir string) []string {
+	def := p.def
+	dataDir := m.dataDirFor(def.ID)
+	env := append(os.Environ(),
+		"TZ=Asia/Shanghai",
+		"PYTHONUNBUFFERED=1",
+		"APP_DIR="+appDir,
+		"PROJECT_DIR="+m.projectDir(def.ID),
+		"DATA_DIR="+dataDir,
+		"HOST=127.0.0.1",
+		"PORT="+strconv.Itoa(def.Port),
+	)
+	switch def.ID {
+	case "workbuddy2api-hub":
+		env = append(env,
+			"ACCOUNTS_DIR="+filepath.Join(dataDir, "accounts"),
+			"WB_PROXY_USAGE_DIR="+filepath.Join(dataDir, "usage"),
+			"WB_DOCKER_UPGRADE=1",
+		)
+	case "marvis-proxy":
+		env = append(env,
 			"MARVIS_HOST=127.0.0.1",
 			"MARVIS_PORT="+strconv.Itoa(def.Port),
 			"MARVIS_DATA_DIR="+dataDir,
 			"MARVIS_CONFIG="+filepath.Join(m.projectDir(def.ID), "config.json"),
 			"MARVIS_SHIM_DIR="+filepath.Join(appDir, "tools", "bionic_shim"),
 		)
-		return cmd, nil
-	default:
-		return nil, fmt.Errorf("未知项目 %s", def.ID)
 	}
+	return env
 }
 
 func (m *Manager) ensureDataDirs(def Definition) error {
@@ -621,7 +671,7 @@ func (m *Manager) installAsync(p *project) {
 	}()
 	cfg := m.store.Get()
 	p.setProgress("查询最新版本…")
-	rel, err := m.gh.Latest(ctx, p.def.Repo, cfg.GitHubProxyPrefix)
+	rel, err := m.gh.Latest(ctx, m.repoFor(p), cfg.GitHubProxyPrefix)
 	if err != nil {
 		m.fail(p, err)
 		return
@@ -779,7 +829,7 @@ func (m *Manager) CheckUpdates(ctx context.Context) error {
 	var firstErr error
 	for _, id := range m.order {
 		p := m.projects[id]
-		rel, err := m.gh.Latest(ctx, p.def.Repo, cfg.GitHubProxyPrefix)
+		rel, err := m.gh.Latest(ctx, m.repoFor(p), cfg.GitHubProxyPrefix)
 		p.mu.Lock()
 		if err != nil {
 			p.checkErr = err.Error()
@@ -802,6 +852,15 @@ func (m *Manager) CheckUpdates(ctx context.Context) error {
 		}
 	}
 	return firstErr
+}
+
+func (m *Manager) repoFor(p *project) string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.repoOverride != "" {
+		return p.repoOverride
+	}
+	return p.def.Repo
 }
 
 // AutoUpdatePending 根据已缓存的“最新版本”信息立即触发自动更新。

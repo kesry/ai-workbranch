@@ -12,6 +12,7 @@
 ## 功能
 
 - **控制台安装 / 更新 / 移除项目**：从 GitHub Release 下载发布包，校验 SHA256，解压到持久化目录并启动进程。
+- **自定义仓库与启动**：每个项目可单独修改 GitHub 仓库地址（例如换成 fork/镜像仓库）和启动命令，默认使用内置上游仓库与内置启动命令。
 - **子路径路由**：Nginx 把 `48987` 入口流量路由到 Go 小网关；Go 小网关内部绑定控制台和两个项目，负责登录校验、子路径改写和反向代理。
 - **统一登录**：控制台和两个项目的网页统一使用控制台密码登录（Cookie 会话，**不是 HTTP Basic**）。项目自己的 API 仍使用项目自带的 API Key，`/workbuddy/v1/` 与 `/marvis/v1/` 不要求控制台登录。
 - **时区**：固定 `Asia/Shanghai`（容器、进程、备份时间均按该时区）。
@@ -99,6 +100,7 @@ docker logs ai-workbranch | grep 控制台登录密码
 ```text
 /data/
 ├── config.json                       # 网关设置
+├── project-overrides.json            # 各项目的自定义仓库/启动命令
 ├── admin-password                    # 未设置 ADMIN_PASSWORD 时生成的登录密码
 ├── session-secret                    # 会话签名密钥
 ├── logs/
@@ -136,6 +138,17 @@ docker logs ai-workbranch | grep 控制台登录密码
 | 每日备份时间 | `03:00` | `Asia/Shanghai` 时区。 |
 | 备份保留天数 | `7` | 超过天数的 `.bak.zip` 会自动清理。 |
 | 检查更新间隔 | `6` 小时 | 定时检查 GitHub 最新版本。 |
+
+## 自定义仓库与启动命令
+
+控制台里每个项目卡片都有“设置”按钮：
+
+- **仓库地址**：默认使用内置上游仓库，可改成 fork 或镜像仓库，填 `owner/repo` 或 `https://github.com/owner/repo`（目前只支持 GitHub）。查询更新、下载发布包和自动更新都会使用这个仓库。
+- **启动命令**：留空使用内置命令；填写后会在项目代码目录里用 `sh -c` 执行。可用环境变量包括 `APP_DIR`、`PROJECT_DIR`、`DATA_DIR`、`PORT`、`HOST`、`TZ`，以及项目专用变量：
+  - workbuddy2api-hub：`ACCOUNTS_DIR`、`WB_PROXY_USAGE_DIR`、`WB_DOCKER_UPGRADE`
+  - marvis-proxy：`MARVIS_HOST`、`MARVIS_PORT`、`MARVIS_DATA_DIR`、`MARVIS_CONFIG`、`MARVIS_SHIM_DIR`
+
+修改仓库地址后不会自动重装，点“更新”或重新安装即可从新仓库拉取；修改启动命令后重启项目生效。自定义设置保存在 `/data/project-overrides.json`，换网关镜像不会丢。
 
 ## 更新网关（换新镜像）
 

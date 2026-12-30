@@ -3,6 +3,7 @@
 
   var state = null;
   var settingsLoaded = false;
+  var settingsProject = null;
   var pollTimer = null;
   var toastTimer = null;
 
@@ -125,7 +126,8 @@
       var parts = [];
       parts.push('<div class="card">');
       parts.push('<div class="card-head"><div><div class="card-title">' + esc(p.name) + '</div>' +
-        '<div class="card-repo">' + esc(p.repo) + '</div></div>' +
+        '<div class="card-repo"><a href="' + esc(p.repo_url) + '" target="_blank" rel="noopener">' + esc(p.repo) + '</a>' +
+        (p.custom_repo ? ' <span class="badge">自定义仓库</span>' : '') + '</div></div>' +
         '<span class="pill ' + esc(pillClass) + '">' + esc(label) + '</span></div>');
       parts.push('<div class="card-desc">' + esc(p.description) + '</div>');
       parts.push('<div class="meta-row"><span class="path">' + esc(p.subpath) + '/</span>' +
@@ -156,6 +158,7 @@
         parts.push('<button class="btn" disabled>处理中…</button>');
       } else if (!p.installed) {
         parts.push('<button class="btn primary" data-action="install" data-id="' + esc(p.id) + '">安装</button>');
+        parts.push('<button class="btn" data-action="settings" data-id="' + esc(p.id) + '">设置</button>');
       } else {
         parts.push('<a class="btn" href="' + esc(p.open_url) + '" target="_blank" rel="noopener">打开</a>');
         if (p.update_available) {
@@ -168,6 +171,7 @@
           parts.push('<button class="btn" data-action="start" data-id="' + esc(p.id) + '">启动</button>');
         }
         parts.push('<button class="btn" data-action="logs" data-id="' + esc(p.id) + '">日志</button>');
+        parts.push('<button class="btn" data-action="settings" data-id="' + esc(p.id) + '">设置</button>');
         parts.push('<button class="btn danger" data-action="remove" data-id="' + esc(p.id) + '">移除</button>');
       }
       parts.push('</div>');
@@ -211,6 +215,10 @@
       openLogs(id);
       return;
     }
+    if (action === 'settings') {
+      openProjectSettings(id);
+      return;
+    }
     api('/api/projects/' + encodeURIComponent(id) + '/' + action, { method: 'POST', body: '{}' })
       .then(function () {
         toast('已提交：' + action);
@@ -235,6 +243,45 @@
         pre.scrollTop = pre.scrollHeight;
       })
       .catch(function (err) { $('logContent').textContent = err.message; });
+  }
+
+  function openProjectSettings(id) {
+    settingsProject = id;
+    $('psTitle').textContent = id + ' 设置';
+    $('psMsg').textContent = '';
+    $('psRepo').value = '';
+    $('psStart').value = '';
+    $('projectSettingsModal').classList.remove('hidden');
+    api('/api/projects/' + encodeURIComponent(id) + '/settings')
+      .then(function (data) {
+        $('psRepo').value = data.repo || '';
+        $('psRepo').placeholder = data.default_repo || 'owner/repo';
+        $('psRepoHint').textContent = '留空使用默认仓库：' + (data.default_repo || '');
+        $('psStart').value = data.start_command || '';
+        $('psStart').placeholder = data.default_start_command || '留空使用默认命令';
+        $('psStartHint').textContent = '可用环境变量：$APP_DIR、$PROJECT_DIR、$DATA_DIR、$PORT、$HOST。';
+      })
+      .catch(function (err) {
+        $('psMsg').textContent = err.message;
+      });
+  }
+
+  function saveProjectSettings(ev) {
+    ev.preventDefault();
+    if (!settingsProject) return;
+    api('/api/projects/' + encodeURIComponent(settingsProject) + '/settings', {
+      method: 'PUT',
+      body: JSON.stringify({
+        repo: $('psRepo').value.trim(),
+        start_command: $('psStart').value
+      })
+    }).then(function () {
+      toast('项目设置已保存');
+      $('projectSettingsModal').classList.add('hidden');
+      loadState();
+    }).catch(function (err) {
+      $('psMsg').textContent = err.message;
+    });
   }
 
   function updateClock() {
@@ -355,6 +402,11 @@
     $('logModal').addEventListener('click', function (ev) {
       if (ev.target === $('logModal')) $('logModal').classList.add('hidden');
     });
+    $('psClose').addEventListener('click', function () { $('projectSettingsModal').classList.add('hidden'); });
+    $('projectSettingsModal').addEventListener('click', function (ev) {
+      if (ev.target === $('projectSettingsModal')) $('projectSettingsModal').classList.add('hidden');
+    });
+    $('psForm').addEventListener('submit', saveProjectSettings);
   }
 
   function boot() {
