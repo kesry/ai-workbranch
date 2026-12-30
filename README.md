@@ -1,6 +1,6 @@
 # AI 网关（ai-workbranch）
 
-用 **Go + Nginx** 实现的 AI 反代项目管理网关：在控制台里安装、更新、移除 AI 反代项目，按子路径统一对外提供服务。
+用 **Go** 实现的 AI 反代项目管理小网关：在控制台里安装、更新、移除 AI 反代项目，按子路径统一对外提供服务。
 
 当前内置两个项目：
 
@@ -12,7 +12,7 @@
 ## 功能
 
 - **控制台安装 / 更新 / 移除项目**：从 GitHub Release 下载发布包，校验 SHA256，解压到持久化目录并启动进程。
-- **子路径路由**：`/workbuddy`、`/marvis` 分别反代到对应项目；Nginx 负责改写静态资源路径，并注入运行时的子路径适配脚本。
+- **子路径路由**：Go 网关直接把 `/workbuddy`、`/marvis` 反向代理到对应项目内部端口，并在代理响应层改写静态资源路径、注入运行时的子路径适配脚本。
 - **统一登录**：控制台和两个项目的网页统一使用控制台密码登录（Cookie 会话，**不是 HTTP Basic**）。项目自己的 API 仍使用项目自带的 API Key，`/workbuddy/v1/` 与 `/marvis/v1/` 不要求控制台登录。
 - **时区**：固定 `Asia/Shanghai`（容器、进程、备份时间均按该时区）。
 - **GitHub 代理前缀**：设置项，默认留空（直连 GitHub）；提供“填入 gh-proxy.com”快捷按钮。用于查询 Release 与下载发布包。
@@ -72,10 +72,10 @@ docker logs ai-workbranch | grep 控制台登录密码
 
 ## 访问入口
 
-外部只暴露 `48987` 一个端口，容器内 Nginx 负责路由：
+外部只暴露 `48987` 一个端口，Go 网关直接负责路由和反向代理：
 
 ```text
-/                  -> Go 控制台（127.0.0.1:18080）
+/                  -> 控制台
 /workbuddy/        -> workbuddy2api-hub（127.0.0.1:8788）
 /marvis/           -> marvis-proxy（127.0.0.1:8088）
 ```
@@ -168,7 +168,13 @@ go test ./...
 go build ./cmd/gateway
 ```
 
-本地直接运行时，Go 控制台监听 `127.0.0.1:18080`；Nginx 配置在 [nginx/nginx.conf](nginx/nginx.conf)，对外监听 `48987`。
+本地直接运行：
+
+```bash
+go run ./cmd/gateway
+```
+
+默认监听 `0.0.0.0:48987`，控制台和两个项目的子路径都由 Go 网关直接处理。
 
 ## 环境变量
 
@@ -177,7 +183,7 @@ go build ./cmd/gateway
 | `TZ` | `Asia/Shanghai` | 时区。 |
 | `ADMIN_PASSWORD` | 空 | 控制台登录密码；留空则自动生成并保存在 `/data/admin-password`。 |
 | `GATEWAY_DATA_DIR` | `/data` | 数据目录。 |
-| `GATEWAY_LISTEN` | `127.0.0.1:18080` | Go 控制台内部监听地址（仅 Nginx 访问）。 |
+| `GATEWAY_LISTEN` | `0.0.0.0:48987` | Go 网关监听地址，同时承载控制台与项目子路径。 |
 | `GITHUB_TOKEN` | 空 | 可选，提高 GitHub API 速率限制。 |
 
 ## 说明

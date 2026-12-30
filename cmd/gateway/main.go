@@ -36,7 +36,7 @@ func main() {
 	}
 
 	dataDir := envOr("GATEWAY_DATA_DIR", "/data")
-	listen := envOr("GATEWAY_LISTEN", "127.0.0.1:18080")
+	listen := envOr("GATEWAY_LISTEN", "0.0.0.0:48987")
 	if v := os.Getenv("GATEWAY_VERSION"); v != "" {
 		version = v
 	}

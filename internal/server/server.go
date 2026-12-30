@@ -42,6 +42,7 @@ type Server struct {
 	version  string
 	dataDir  string
 	mux      *http.ServeMux
+	proxies  []*projectProxy
 }
 
 // New 创建控制台服务。
@@ -59,6 +60,9 @@ func New(store *config.Store, pm *projects.Manager, bm *backup.Manager, password
 		version:  version,
 		dataDir:  dataDir,
 		mux:      http.NewServeMux(),
+	}
+	for _, def := range projects.Definitions() {
+		s.proxies = append(s.proxies, newProjectProxy(def.Subpath, def.Port, s.isAuthed))
 	}
 	s.routes()
 	return s, nil
@@ -112,7 +116,15 @@ func ResolvePassword(dataDir string) (string, error) {
 
 // Handler 返回 HTTP handler。
 func (s *Server) Handler() http.Handler {
-	return s.mux
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		for _, p := range s.proxies {
+			if r.URL.Path == p.prefix || strings.HasPrefix(r.URL.Path, p.prefix+"/") {
+				p.ServeHTTP(w, r)
+				return
+			}
+		}
+		s.mux.ServeHTTP(w, r)
+	})
 }
 
 func (s *Server) routes() {

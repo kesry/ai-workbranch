@@ -3,7 +3,7 @@
  *
  * 两个反代项目的控制台都以根路径（/api、/panel、/admin、/console ...）写死请求。
  * 网关把它们挂在 /workbuddy 与 /marvis 下，因此需要在页面里拦截运行时的根路径请求，
- * 统一加上子路径前缀。Nginx 已负责改写 HTML/CSS 里的静态资源路径。
+ * 统一加上子路径前缀。Go 网关已负责改写 HTML/CSS 里的静态资源路径。
  */
 (function () {
   'use strict';
