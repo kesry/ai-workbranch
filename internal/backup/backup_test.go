@@ -112,3 +112,36 @@ func TestMarvisBackup(t *testing.T) {
 		}
 	}
 }
+
+func TestSchedulerRunsDailyBackup(t *testing.T) {
+	dataDir, pm := setupInstalled(t, "marvis-proxy", "serve.py")
+	projDir := filepath.Join(dataDir, "projects", "marvis-proxy")
+	os.MkdirAll(filepath.Join(projDir, "data"), 0o755)
+	os.WriteFile(filepath.Join(projDir, "config.json"), []byte(`{}`), 0o644)
+	os.WriteFile(filepath.Join(projDir, "data", "marvis.db"), []byte("db"), 0o644)
+
+	store, err := config.NewStore(filepath.Join(dataDir, "config.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	bm := NewManager(dataDir, store, pm)
+	cfg := store.Get()
+	cfg.BackupTime = time.Now().In(bm.loc).Format("15:04")
+	if err := store.Set(cfg); err != nil {
+		t.Fatal(err)
+	}
+	bm.tick(context.Background())
+	files, err := bm.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) != 1 {
+		t.Fatalf("定时备份应生成 1 个文件，得到 %d", len(files))
+	}
+	// 同一天再次触发不应重复备份。
+	bm.tick(context.Background())
+	files, _ = bm.List()
+	if len(files) != 1 {
+		t.Fatalf("同一天不应重复备份，得到 %d 个文件", len(files))
+	}
+}
