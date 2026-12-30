@@ -14,5 +14,5 @@ if ! kill -0 "$NGINX_PID" 2>/dev/null; then
   exit 1
 fi
 
-# Go 网关：控制台（18080）与项目代理（18081）。
+# Go 小网关：内部监听 8080，绑定控制台与两个项目。
 exec /usr/local/bin/gateway

@@ -114,27 +114,8 @@ func ResolvePassword(dataDir string) (string, error) {
 	return p, nil
 }
 
-// ConsoleHandler 只处理控制台本身（页面、登录、API）。
-func (s *Server) ConsoleHandler() http.Handler {
-	return s.mux
-}
-
-// ProjectHandler 只处理两个项目的子路径反向代理。
-func (s *Server) ProjectHandler() http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		for _, p := range s.proxies {
-			if r.URL.Path == p.prefix || strings.HasPrefix(r.URL.Path, p.prefix+"/") {
-				p.ServeHTTP(w, r)
-				return
-			}
-		}
-		http.NotFound(w, r)
-	})
-}
-
-// Handler 返回控制台 + 项目代理合并后的 handler（本地单端口调试用）。
+// Handler 返回控制台 + 项目代理合并后的 handler。
 func (s *Server) Handler() http.Handler {
-	console := s.ConsoleHandler()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		for _, p := range s.proxies {
 			if r.URL.Path == p.prefix || strings.HasPrefix(r.URL.Path, p.prefix+"/") {
@@ -142,7 +123,7 @@ func (s *Server) Handler() http.Handler {
 				return
 			}
 		}
-		console.ServeHTTP(w, r)
+		s.mux.ServeHTTP(w, r)
 	})
 }
 
