@@ -99,7 +99,10 @@
     if (!state) return;
     $('versionLine').textContent = '网关 ' + (state.version || 'dev') + ' · ' + (state.timezone || 'Asia/Shanghai');
     $('backupDir').textContent = state.backups_dir || state.data_dir + '/backups';
-    $('openWebuiBtn').href = webuiURL();
+    $('openWebuiBtn').href = '/webui/open';
+    var webuiOpen = !!(state.settings && state.settings.webui_enabled);
+    $('webuiStatus').textContent = webuiOpen ? 'WebUI 已打开' : 'WebUI 已关闭';
+    $('closeWebuiBtn').classList.toggle('hidden', !webuiOpen);
     renderProjects();
     renderBackups();
     if (!settingsLoaded) {
@@ -219,7 +222,7 @@
     $('backupTime').value = s.backup_time || '03:00';
     $('backupRetention').value = s.backup_retention_days || 7;
     $('checkInterval').value = s.update_check_interval_hours || 6;
-    $('webuiEnabled').checked = s.webui_enabled !== false;
+    $('webuiIdle').value = s.webui_idle_minutes || 3;
     var sel = $('webuiProject');
     var current = s.webui_project || '';
     sel.innerHTML = (state.projects || []).map(function (p) {
@@ -286,6 +289,15 @@
         $('psStart').placeholder = data.default_start_command || '留空使用默认命令';
         $('psStartHint').textContent = '可用环境变量：$APP_DIR、$PROJECT_DIR、$DATA_DIR、$PORT、$HOST。';
         $('psWebuiEnabled').checked = data.webui_enabled !== false;
+        $('psWebuiBasicEnabled').checked = data.webui_basic_enabled === true;
+        $('psWebuiBasicUser').value = data.webui_basic_user || '';
+        $('psWebuiBasicPassword').value = '';
+        $('psWebuiBasicHint').textContent = data.webui_basic_password_set
+          ? '当前已设置密码；密码留空表示保持原密码。'
+          : '尚未设置密码；启用时请填写密码。';
+        var isMarvis = id === 'marvis-proxy';
+        $('psMarvisRow').classList.toggle('hidden', !isMarvis);
+        if (isMarvis) $('psMarvisQimei').value = data.marvis_qimei36 || '';
       })
       .catch(function (err) {
         $('psMsg').textContent = err.message;
@@ -300,7 +312,11 @@
       body: JSON.stringify({
         repo: $('psRepo').value.trim(),
         start_command: $('psStart').value,
-        webui_enabled: $('psWebuiEnabled').checked
+        webui_enabled: $('psWebuiEnabled').checked,
+        webui_basic_enabled: $('psWebuiBasicEnabled').checked,
+        webui_basic_user: $('psWebuiBasicUser').value.trim(),
+        webui_basic_password: $('psWebuiBasicPassword').value,
+        marvis_qimei36: settingsProject === 'marvis-proxy' ? $('psMarvisQimei').value.trim() : undefined
       })
     }).then(function () {
       toast('项目设置已保存');
@@ -357,6 +373,12 @@
 
     $('logoutBtn').addEventListener('click', function () {
       api('/api/logout', { method: 'POST', body: '{}' }).then(showLogin).catch(function () { showLogin(); });
+    });
+
+    $('closeWebuiBtn').addEventListener('click', function () {
+      api('/api/webui/close', { method: 'POST', body: '{}' })
+        .then(function () { toast('WebUI 已关闭'); loadState(); })
+        .catch(function (err) { toast(err.message, true); });
     });
 
     document.querySelectorAll('.tab').forEach(function (btn) {
@@ -420,8 +442,9 @@
         backup_time: $('backupTime').value,
         backup_retention_days: parseInt($('backupRetention').value, 10),
         update_check_interval_hours: parseInt($('checkInterval').value, 10),
-        webui_enabled: $('webuiEnabled').checked,
-        webui_project: $('webuiProject').value
+        webui_enabled: !!(state.settings && state.settings.webui_enabled),
+        webui_project: $('webuiProject').value,
+        webui_idle_minutes: parseInt($('webuiIdle').value, 10)
       };
       api('/api/settings', { method: 'PUT', body: JSON.stringify(payload) })
         .then(function (saved) {

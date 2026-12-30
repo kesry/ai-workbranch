@@ -29,6 +29,8 @@ type Config struct {
 	WebUIEnabled bool `json:"webui_enabled"`
 	// WebUIProject 是 WebUI 端口当前展示的项目 ID。
 	WebUIProject string `json:"webui_project"`
+	// WebUIIdleMinutes 为 WebUI 端口无访问后自动关闭的分钟数。
+	WebUIIdleMinutes int `json:"webui_idle_minutes"`
 }
 
 // Default 返回默认设置：代理前缀留空、自动更新关闭。
@@ -39,8 +41,9 @@ func Default() Config {
 		BackupTime:               "03:00",
 		BackupRetentionDays:      7,
 		UpdateCheckIntervalHours: 6,
-		WebUIEnabled:             true,
+		WebUIEnabled:             false,
 		WebUIProject:             "workbuddy2api-hub",
+		WebUIIdleMinutes:         3,
 	}
 }
 
@@ -73,6 +76,12 @@ func (c *Config) Normalize() {
 	if c.UpdateCheckIntervalHours > 168 {
 		c.UpdateCheckIntervalHours = 168
 	}
+	if c.WebUIIdleMinutes < 1 {
+		c.WebUIIdleMinutes = 3
+	}
+	if c.WebUIIdleMinutes > 1440 {
+		c.WebUIIdleMinutes = 1440
+	}
 }
 
 // Validate 校验用户提交的设置，返回面向用户的错误。
@@ -85,6 +94,9 @@ func (c Config) Validate() error {
 	}
 	if c.UpdateCheckIntervalHours < 1 || c.UpdateCheckIntervalHours > 168 {
 		return errors.New("更新检查间隔应在 1 到 168 小时之间")
+	}
+	if c.WebUIIdleMinutes < 1 || c.WebUIIdleMinutes > 1440 {
+		return errors.New("WebUI 空闲关闭时间应在 1 到 1440 分钟之间")
 	}
 	if p := strings.TrimSpace(c.GitHubProxyPrefix); strings.ContainsAny(p, " \t\r\n") {
 		return errors.New("GitHub 代理前缀不能包含空白字符")

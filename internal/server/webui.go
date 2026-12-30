@@ -2,13 +2,16 @@ package server
 
 import (
 	"context"
+	"crypto/subtle"
 	"fmt"
 	"html"
+	"log"
 	"net"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/kesry/ai-workbranch/internal/projects"
 )
@@ -60,7 +63,7 @@ func (p *webUIProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	cfg := s.store.Get()
 	if !cfg.WebUIEnabled {
-		writeSimplePage(w, http.StatusForbidden, "WebUI 访问已关闭", "请到控制台设置中开启 WebUI 访问。")
+		writeSimplePage(w, http.StatusForbidden, "WebUI 未打开", "请到控制台点击“打开 WebUI”；长时间无访问会自动关闭。")
 		return
 	}
 	id := cfg.WebUIProject
@@ -73,10 +76,25 @@ func (p *webUIProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeSimplePage(w, http.StatusForbidden, "该项目 WebUI 访问已关闭", "请到控制台的项目设置中开启该项目的 WebUI 访问。")
 		return
 	}
+	if ov, err := s.pm.GetOverride(id); err == nil && ov.WebUIBasicPassword != "" {
+		user := ov.WebUIBasicUser
+		if user == "" {
+			user = "admin"
+		}
+		u, p, ok := r.BasicAuth()
+		if !ok ||
+			subtle.ConstantTimeCompare([]byte(u), []byte(user)) != 1 ||
+			subtle.ConstantTimeCompare([]byte(p), []byte(ov.WebUIBasicPassword)) != 1 {
+			w.Header().Set("WWW-Authenticate", `Basic realm="`+def.Name+` WebUI"`)
+			writeSimplePage(w, http.StatusUnauthorized, "需要 Basic 认证", "请输入该项目的 WebUI Basic 认证用户名和密码。")
+			return
+		}
+	}
 	if _, installed := s.pm.Installed(id); !installed {
 		writeSimplePage(w, http.StatusServiceUnavailable, "项目未安装", "请先到控制台安装该项目。")
 		return
 	}
+	s.markWebUIAccess()
 	target := &url.URL{Scheme: "http", Host: fmt.Sprintf("127.0.0.1:%d", def.Port)}
 	ctx := context.WithValue(r.Context(), webUITargetKey{}, target)
 	p.rp.ServeHTTP(w, r.WithContext(ctx))
@@ -108,6 +126,59 @@ func managementBaseURL(r *http.Request) string {
 		h = "localhost"
 	}
 	return scheme + "://" + net.JoinHostPort(h, "48987")
+}
+
+func webUIBaseURL(r *http.Request) string {
+	scheme := requestScheme(r)
+	host := r.Header.Get("X-Forwarded-Host")
+	if host == "" {
+		host = r.Host
+	}
+	h, _, err := net.SplitHostPort(host)
+	if err != nil {
+		h = host
+	}
+	if h == "" {
+		h = "localhost"
+	}
+	return scheme + "://" + net.JoinHostPort(h, "48988") + "/"
+}
+
+func (s *Server) markWebUIAccess() {
+	s.webuiLastAccess.Store(time.Now().UnixNano())
+}
+
+// RunWebUIIdleWatcher 在 WebUI 长时间无访问时自动关闭。
+func (s *Server) RunWebUIIdleWatcher(ctx context.Context) {
+	ticker := time.NewTicker(10 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			s.closeIdleWebUI(time.Now())
+		}
+	}
+}
+
+func (s *Server) closeIdleWebUI(now time.Time) bool {
+	cfg := s.store.Get()
+	if !cfg.WebUIEnabled {
+		return false
+	}
+	idle := time.Duration(cfg.WebUIIdleMinutes) * time.Minute
+	last := time.Unix(0, s.webuiLastAccess.Load())
+	if now.Sub(last) < idle {
+		return false
+	}
+	cfg.WebUIEnabled = false
+	if err := s.store.Set(cfg); err != nil {
+		log.Printf("自动关闭 WebUI 失败: %v", err)
+		return false
+	}
+	log.Printf("WebUI 无访问超过 %d 分钟，已自动关闭", cfg.WebUIIdleMinutes)
+	return true
 }
 
 func requestScheme(r *http.Request) string {

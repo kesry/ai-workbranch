@@ -72,6 +72,7 @@ func main() {
 	pm.StartAll()
 	go pm.RunScheduler(ctx)
 	go bm.RunScheduler(ctx)
+	go srv.RunWebUIIdleWatcher(ctx)
 	go func() {
 		select {
 		case <-time.After(5 * time.Second):

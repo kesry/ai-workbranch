@@ -1,7 +1,9 @@
 package projects
 
 import (
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/kesry/ai-workbranch/internal/config"
@@ -42,14 +44,17 @@ func TestOverridePersistenceAndState(t *testing.T) {
 		t.Fatal(err)
 	}
 	ov, err := m.SetOverride("workbuddy2api-hub", Override{
-		Repo:          "https://github.com/fork/workbuddy2api-hub",
-		StartCommand:  "echo custom",
-		WebUIDisabled: true,
+		Repo:               "https://github.com/fork/workbuddy2api-hub",
+		StartCommand:       "echo custom",
+		WebUIDisabled:      true,
+		WebUIBasicUser:     "admin",
+		WebUIBasicPassword: "secret",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ov.Repo != "fork/workbuddy2api-hub" || ov.StartCommand != "echo custom" || !ov.WebUIDisabled {
+	if ov.Repo != "fork/workbuddy2api-hub" || ov.StartCommand != "echo custom" || !ov.WebUIDisabled ||
+		ov.WebUIBasicUser != "admin" || ov.WebUIBasicPassword != "secret" {
 		t.Fatalf("设置未归一化: %+v", ov)
 	}
 
@@ -61,7 +66,8 @@ func TestOverridePersistenceAndState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Repo != "fork/workbuddy2api-hub" || got.StartCommand != "echo custom" || !got.WebUIDisabled {
+	if got.Repo != "fork/workbuddy2api-hub" || got.StartCommand != "echo custom" || !got.WebUIDisabled ||
+		got.WebUIBasicUser != "admin" || got.WebUIBasicPassword != "secret" {
 		t.Fatalf("重启后设置丢失: %+v", got)
 	}
 	var st State
@@ -75,6 +81,38 @@ func TestOverridePersistenceAndState(t *testing.T) {
 	}
 	if st.DefaultRepo != "niyouqianma/workbuddy2api-hub" {
 		t.Fatalf("默认仓库不应被覆盖: %+v", st)
+	}
+}
+
+func TestMarvisQimei(t *testing.T) {
+	dataDir := t.TempDir()
+	store, err := config.NewStore(filepath.Join(dataDir, "config.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := NewManager(dataDir, store, releases.NewClient())
+	if err != nil {
+		t.Fatal(err)
+	}
+	projDir := filepath.Join(dataDir, "projects", "marvis-proxy")
+	os.MkdirAll(projDir, 0o755)
+	os.WriteFile(filepath.Join(projDir, "config.json"), []byte(`{"port":8088}`), 0o600)
+
+	q := "0123456789abcdef0123456789abcdef0123"
+	if err := m.SetMarvisQimei("marvis-proxy", q); err != nil {
+		t.Fatal(err)
+	}
+	got, err := m.GetMarvisQimei("marvis-proxy")
+	if err != nil || got != q {
+		t.Fatalf("qimei 读取错误: %q %v", got, err)
+	}
+	if err := m.SetMarvisQimei("marvis-proxy", "bad"); err == nil {
+		t.Fatal("非法 qimei 应报错")
+	}
+	// 其他配置项应保留。
+	data, _ := os.ReadFile(filepath.Join(projDir, "config.json"))
+	if !strings.Contains(string(data), `"port"`) {
+		t.Fatalf("其他配置项丢失: %s", data)
 	}
 }
 

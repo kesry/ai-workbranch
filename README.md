@@ -16,6 +16,8 @@
 - **双端口路由**：`48987` 是管理/API 端口，`48988` 是当前项目 WebUI 端口；Nginx 做入口路由，Go 小网关负责绑定项目、登录校验和代理。
 - **API 子路径**：`/workbuddy/v1/`、`/marvis/v1/` 始终可用，两个项目的 API 可以同时调用，不受当前 WebUI 选择影响。
 - **WebUI 切换**：控制台设置当前 WebUI 项目；项目 WebUI 在 `48988` 根路径运行，编译型前端不需要子路径改写。
+- **WebUI 按需打开**：WebUI 默认不打开，从控制台点击“打开 WebUI”后生效；默认 3 分钟无访问自动关闭。
+- **WebUI Basic 认证**：每个项目可单独设置 HTTP Basic 用户名/密码，也可以不设置。
 - **统一登录**：控制台和两个项目的网页统一使用控制台密码登录（Cookie 会话，**不是 HTTP Basic**）。项目自己的 API 仍使用项目自带的 API Key，`/workbuddy/v1/` 与 `/marvis/v1/` 不要求控制台登录。
 - **时区**：固定 `Asia/Shanghai`（容器、进程、备份时间均按该时区）。
 - **GitHub 代理前缀**：设置项，默认留空（直连 GitHub）；提供“填入 gh-proxy.com”快捷按钮。用于查询 Release 与下载发布包。
@@ -102,13 +104,16 @@ docker logs ai-workbranch | grep 控制台登录密码
 
 项目 WebUI 受控制台登录保护；API 路径直接透传，由项目自己校验 API Key。项目 WebUI 不再挂载在 `/workbuddy/`、`/marvis/` 子路径下，访问这些路径会返回提示页。
 
-控制台设置里可以：
+控制台顶部和设置里可以：
 
-- 开启/关闭 WebUI 访问；
+- 打开/关闭 WebUI；WebUI 默认不打开，默认 3 分钟无访问自动关闭；
 - 选择当前 WebUI 项目；
-- 在单个项目的设置里关闭该项目的 WebUI 访问。
+- 在单个项目的设置里关闭该项目的 WebUI 访问；
+- 为单个项目设置 HTTP Basic 认证（不同项目可以不同密码，也可以不设置）。
 
 WebUI 端口在未登录时会跳转到 `:48987/login`，登录后跳回；因为同 host，会话 cookie 可以共用。
+
+HTTP Basic 认证是额外的项目级保护；如果通过公网访问，请在前面加 HTTPS，否则 Basic 密码和会话 cookie 都是明文传输。
 
 注意：浏览器 cookie 不按端口隔离，`48987` 和 `48988` 共享同一 host 的 cookie。当前两个项目的 WebUI 主要使用 localStorage；如果以后接入的项目使用同名 cookie，切换 WebUI 项目时可能串用，需要在代理层按项目隔离 cookie 名。
 
@@ -157,8 +162,9 @@ WebUI 端口在未登录时会跳转到 `:48987/login`，登录后跳回；因�
 | 每日备份时间 | `03:00` | `Asia/Shanghai` 时区。 |
 | 备份保留天数 | `7` | 超过天数的 `.bak.zip` 会自动清理。 |
 | 检查更新间隔 | `6` 小时 | 定时检查 GitHub 最新版本。 |
-| 允许 WebUI 访问 | 开启 | 关闭后 `48988` 端口不可访问任何项目 WebUI。 |
+| 允许 WebUI 访问 | 关闭 | WebUI 默认不打开；控制台“打开 WebUI”后生效，无访问自动关闭。 |
 | 当前 WebUI 项目 | workbuddy2api-hub | `48988` 根路径展示的项目，可在控制台切换。 |
+| WebUI 空闲自动关闭 | `3` 分钟 | 打开后超过该时间无访问自动关闭。 |
 
 ## 自定义仓库与启动命令
 
@@ -169,6 +175,8 @@ WebUI 端口在未登录时会跳转到 `:48987/login`，登录后跳回；因�
   - workbuddy2api-hub：`ACCOUNTS_DIR`、`WB_PROXY_USAGE_DIR`、`WB_DOCKER_UPGRADE`
   - marvis-proxy：`MARVIS_HOST`、`MARVIS_PORT`、`MARVIS_DATA_DIR`、`MARVIS_CONFIG`、`MARVIS_SHIM_DIR`
 - **WebUI 访问**：关闭后该项目不能作为当前 WebUI 通过 `48988` 访问，API 不受影响。
+- **WebUI HTTP Basic 认证**：可设置用户名和密码；密码留空保存表示保持原密码，关闭开关则清除认证。不同项目可以设置不同密码或都不设置。
+- **marvis_qimei36（仅 marvis-proxy）**：写入 marvis 的 `config.json`，36 位十六进制；保存后会重启 marvis 使其生效。留空表示不设置。
 
 修改仓库地址后不会自动重装，点“更新”或重新安装即可从新仓库拉取；修改启动命令后重启项目生效。自定义设置保存在 `/data/project-overrides.json`，换网关镜像不会丢。
 

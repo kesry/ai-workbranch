@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/kesry/ai-workbranch/internal/backup"
 	"github.com/kesry/ai-workbranch/internal/config"
@@ -55,7 +56,7 @@ func TestWebUIHandlerAuthAndStates(t *testing.T) {
 		t.Fatalf("未登录应跳转登录页: code=%d loc=%s", rec.Code, rec.Header().Get("Location"))
 	}
 
-	// 登录后，默认项目未安装。
+	// 登录后，WebUI 默认未打开。
 	rec = httptest.NewRecorder()
 	req = httptest.NewRequest("GET", "http://gw:48988/", nil)
 	s.issueCookie(rec, req)
@@ -63,12 +64,26 @@ func TestWebUIHandlerAuthAndStates(t *testing.T) {
 	req.AddCookie(cookie)
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("WebUI 默认应关闭: %d", rec.Code)
+	}
+
+	// 打开 WebUI，但默认项目未安装。
+	cfg := s.store.Get()
+	cfg.WebUIEnabled = true
+	if err := s.store.Set(cfg); err != nil {
+		t.Fatal(err)
+	}
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest("GET", "http://gw:48988/", nil)
+	req.AddCookie(cookie)
+	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("未安装项目应返回 503: %d", rec.Code)
 	}
 
 	// 全局关闭 WebUI。
-	cfg := s.store.Get()
+	cfg = s.store.Get()
 	cfg.WebUIEnabled = false
 	if err := s.store.Set(cfg); err != nil {
 		t.Fatal(err)
@@ -93,5 +108,63 @@ func TestWebUIHandlerAuthAndStates(t *testing.T) {
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("未选择项目应返回 503: %d", rec.Code)
+	}
+}
+
+func TestWebUIBasicAuth(t *testing.T) {
+	s := newTestServer(t)
+	cfg := s.store.Get()
+	cfg.WebUIEnabled = true
+	if err := s.store.Set(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.pm.SetOverride("workbuddy2api-hub", projects.Override{
+		WebUIBasicUser:     "alice",
+		WebUIBasicPassword: "secret",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("GET", "http://gw:48988/", nil)
+	s.issueCookie(rec, req)
+	cookie := rec.Result().Cookies()[0]
+
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest("GET", "http://gw:48988/", nil)
+	req.AddCookie(cookie)
+	s.WebUIHandler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnauthorized || !strings.HasPrefix(rec.Header().Get("WWW-Authenticate"), "Basic ") {
+		t.Fatalf("缺少 Basic 认证应返回 401: %d %s", rec.Code, rec.Header().Get("WWW-Authenticate"))
+	}
+
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest("GET", "http://gw:48988/", nil)
+	req.AddCookie(cookie)
+	req.SetBasicAuth("alice", "secret")
+	s.WebUIHandler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("Basic 认证通过后应继续处理（项目未安装 503）: %d", rec.Code)
+	}
+}
+
+func TestCloseIdleWebUI(t *testing.T) {
+	s := newTestServer(t)
+	cfg := s.store.Get()
+	cfg.WebUIEnabled = true
+	cfg.WebUIIdleMinutes = 1
+	if err := s.store.Set(cfg); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	s.webuiLastAccess.Store(now.Add(-30 * time.Second).UnixNano())
+	if s.closeIdleWebUI(now) {
+		t.Fatal("未超时不应关闭")
+	}
+	s.webuiLastAccess.Store(now.Add(-2 * time.Minute).UnixNano())
+	if !s.closeIdleWebUI(now) {
+		t.Fatal("超时后应关闭")
+	}
+	if s.store.Get().WebUIEnabled {
+		t.Fatal("WebUI 应已关闭")
 	}
 }
