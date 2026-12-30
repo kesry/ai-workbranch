@@ -368,9 +368,6 @@ func (m *Manager) startLocked(p *project, resetRestarts bool) error {
 	if err := m.ensureDataDirs(p.def); err != nil {
 		return err
 	}
-	if err := m.ensurePersistentFiles(p.def); err != nil {
-		return err
-	}
 	if err := os.MkdirAll(filepath.Dir(m.logPath(p.def.ID)), 0o755); err != nil {
 		return err
 	}
@@ -532,39 +529,6 @@ func (m *Manager) ensureDataDirs(def Definition) error {
 		}
 	}
 	return nil
-}
-
-// ensurePersistentFiles 把项目运行时会改写、但位于代码目录里的文件持久化到 data 卷。
-// 目前只有 marvis 的 models.json。
-func (m *Manager) ensurePersistentFiles(def Definition) error {
-	if def.ID != "marvis-proxy" {
-		return nil
-	}
-	appDir := m.appDir(def.ID)
-	dst := filepath.Join(m.projectDir(def.ID), "models.json")
-	link := filepath.Join(appDir, "models.json")
-	if fi, err := os.Lstat(link); err == nil {
-		if fi.Mode()&os.ModeSymlink == 0 {
-			if _, statErr := os.Stat(dst); os.IsNotExist(statErr) {
-				if err := os.Rename(link, dst); err != nil {
-					return err
-				}
-			} else if err := os.Remove(link); err != nil {
-				return err
-			}
-		}
-	}
-	if _, err := os.Stat(dst); os.IsNotExist(err) {
-		if data, readErr := os.ReadFile(filepath.Join(appDir, "models.example.json")); readErr == nil {
-			if err := os.WriteFile(dst, data, 0o644); err != nil {
-				return err
-			}
-		}
-	}
-	if _, err := os.Lstat(link); err == nil {
-		return nil
-	}
-	return os.Symlink(dst, link)
 }
 
 // Install 异步安装项目。
@@ -762,10 +726,6 @@ func (m *Manager) installFiles(p *project, newRoot string, rel *releases.Release
 		}
 	}
 	if err := m.ensureDataDirs(p.def); err != nil {
-		rollback()
-		return err
-	}
-	if err := m.ensurePersistentFiles(p.def); err != nil {
 		rollback()
 		return err
 	}

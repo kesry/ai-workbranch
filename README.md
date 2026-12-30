@@ -72,6 +72,16 @@ docker logs ai-workbranch | grep 控制台登录密码
 
 ## 访问入口
 
+外部只暴露 `48987` 一个端口，容器内 Nginx 负责路由：
+
+```text
+/                  -> Go 控制台（127.0.0.1:18080）
+/workbuddy/        -> workbuddy2api-hub（127.0.0.1:8788）
+/marvis/           -> marvis-proxy（127.0.0.1:8088）
+```
+
+两个项目的内部端口只在容器内监听，不对外发布；项目网页和 API 都通过 `48987` 访问。
+
 | 地址 | 说明 |
 | --- | --- |
 | `/` | 控制台（项目、备份、设置） |
@@ -104,17 +114,16 @@ docker logs ai-workbranch | grep 控制台登录密码
     │   ├── data/usage/               # 用量数据
     │   └── state.json                # 已安装版本
     └── marvis-proxy/
-        ├── app/
+        ├── app/                      # 解压后的项目代码（models.json 也由项目放在这里）
         ├── data/marvis.db            # 账号、用量等
         ├── config.json               # marvis 配置（含设备指纹）
-        ├── models.json               # 模型表（持久化）
         └── state.json
 ```
 
 备份内容：
 
 - workbuddy2api-hub：`accounts/`、`usage/`（`settings.json` 在 `accounts/` 内）。
-- marvis-proxy：`config.json`、`models.json`、`data/marvis.db`（通过 SQLite 在线备份接口生成一致性副本）。
+- marvis-proxy：`config.json`、项目代码目录里的 `models.json`、`data/marvis.db`（通过 SQLite 在线备份接口生成一致性副本）。
 
 备份文件名为 `<项目ID>-<YYYYMMDD>.bak.zip`，日期按 `Asia/Shanghai`。默认每天 `03:00` 备份，保留 7 天，均可在设置里修改；也可以在控制台手动备份和下载。
 
@@ -176,4 +185,4 @@ go build ./cmd/gateway
 - 两个项目均从 GitHub Release 的官方发布包安装，网关不修改项目源码（除运行期注入的子路径适配脚本）。
 - 控制台密码只用于网页登录，不会作为项目的 API Key 使用；项目的 API Key 请在各自控制台里创建。
 - 网关需要能访问 GitHub（或你设置的 GitHub 代理前缀）。
-- WorkBuddy 主账号（intl / cn）登录走设备码轮询，不依赖本地回调，容器部署可直接使用。小浣熊 OAuth 的回调地址可在 WorkBuddy 设置里把 `callback_base` 设为网关的 `/workbuddy` 子路径（例如 `https://你的网关地址/workbuddy`）；CodeArts 登录的回调地址固定为 `127.0.0.1:8788`，当前网关只暴露 `48987`，如需使用 CodeArts 需另行映射 `8788` 端口。
+- 网关只负责安装/更新/移除、进程管理和路由；项目内部文件与配置不改写，只通过项目支持的参数/环境变量指定数据目录和配置文件位置。

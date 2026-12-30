@@ -92,7 +92,7 @@ func TestMarvisBackup(t *testing.T) {
 	projDir := filepath.Join(dataDir, "projects", "marvis-proxy")
 	os.MkdirAll(filepath.Join(projDir, "data"), 0o755)
 	os.WriteFile(filepath.Join(projDir, "config.json"), []byte(`{}`), 0o644)
-	os.WriteFile(filepath.Join(projDir, "models.json"), []byte(`{}`), 0o644)
+	os.WriteFile(filepath.Join(projDir, "app", "models.json"), []byte(`{}`), 0o644)
 	os.WriteFile(filepath.Join(projDir, "data", "marvis.db"), []byte("not-a-real-db"), 0o644)
 
 	store, _ := config.NewStore(filepath.Join(dataDir, "config.json"))

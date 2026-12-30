@@ -144,7 +144,8 @@ func (m *Manager) RunProject(ctx context.Context, id string) (string, error) {
 		if _, statErr := os.Stat(cfgPath); statErr == nil {
 			contents = append(contents, "config.json")
 		}
-		modelsPath := filepath.Join(projectDir, "models.json")
+		// models.json 由项目自己放在代码目录，网关只读取备份，不改写项目内部文件。
+		modelsPath := filepath.Join(m.projects.AppDir(id), "models.json")
 		if err := addFile(zw, modelsPath, "models.json"); err != nil {
 			zw.Close()
 			cleanup()
