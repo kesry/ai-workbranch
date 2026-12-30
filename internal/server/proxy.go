@@ -133,6 +133,12 @@ func (p *projectProxy) modifyResponse(resp *http.Response) error {
 }
 
 func (p *projectProxy) errorHandler(w http.ResponseWriter, r *http.Request, _ error) {
+	if strings.Contains(r.URL.Path, "/v1/") || strings.HasSuffix(r.URL.Path, "/v1") {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.WriteHeader(http.StatusBadGateway)
+		_, _ = io.WriteString(w, `{"error":{"message":"project is not installed or not running","type":"gateway_error"}}`)
+		return
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(http.StatusBadGateway)
 	_, _ = io.WriteString(w, `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>项目未运行</title></head><body style="margin:0;background:#0b1020;color:#e6ecff;font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh"><div style="max-width:460px;padding:32px;border:1px solid #26314f;border-radius:16px;background:#131a2e;text-align:center"><h2 style="margin:0 0 10px;font-size:18px">项目未安装或未启动</h2><p style="color:#8d9ac0;font-size:13px;line-height:1.7;margin:0 0 18px">请返回控制台安装或启动项目。</p><a href="/" style="display:inline-block;padding:9px 16px;border-radius:9px;background:#5b8cff;color:#fff;text-decoration:none;font-size:13px">返回控制台</a></div></body></html>`)
