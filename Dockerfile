@@ -14,15 +14,17 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build \
     -trimpath -ldflags="-s -w -X main.version=${VERSION}" \
     -o /out/gateway ./cmd/gateway
 
-FROM python:3.11-alpine
+FROM python:3.11-slim-bookworm
 
 ENV TZ=Asia/Shanghai \
     PYTHONUNBUFFERED=1 \
     GATEWAY_DATA_DIR=/data \
     GATEWAY_LISTEN=127.0.0.1:18080
 
-RUN apk add --no-cache nginx tzdata ca-certificates curl \
- && cp /usr/share/zoneinfo/Asia/Shanghai /etc/localtime \
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends nginx tzdata ca-certificates curl \
+ && rm -rf /var/lib/apt/lists/* \
+ && ln -snf /usr/share/zoneinfo/Asia/Shanghai /etc/localtime \
  && echo "Asia/Shanghai" > /etc/timezone \
  && pip install --no-cache-dir PyYAML==6.0.3
 
