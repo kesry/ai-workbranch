@@ -1,1 +1,179 @@
-# ai-workbranch
+# AI 网关（ai-workbranch）
+
+用 **Go + Nginx** 实现的 AI 反代项目管理网关：在控制台里安装、更新、移除 AI 反代项目，按子路径统一对外提供服务。
+
+当前内置两个项目：
+
+| 项目 | 子路径 | 上游仓库 | 默认内部端口 |
+| --- | --- | --- | --- |
+| workbuddy2api-hub | `/workbuddy` | [niyouqianma/workbuddy2api-hub](https://github.com/niyouqianma/workbuddy2api-hub) | 8788 |
+| marvis-proxy | `/marvis` | [yy158358/marvis-proxy](https://github.com/yy158358/marvis-proxy) | 8088 |
+
+## 功能
+
+- **控制台安装 / 更新 / 移除项目**：从 GitHub Release 下载发布包，校验 SHA256，解压到持久化目录并启动进程。
+- **子路径路由**：`/workbuddy`、`/marvis` 分别反代到对应项目；Nginx 负责改写静态资源路径，并注入运行时的子路径适配脚本。
+- **统一登录**：控制台和两个项目的网页统一使用控制台密码登录（Cookie 会话，**不是 HTTP Basic**）。项目自己的 API 仍使用项目自带的 API Key，`/workbuddy/v1/` 与 `/marvis/v1/` 不要求控制台登录。
+- **时区**：固定 `Asia/Shanghai`（容器、进程、备份时间均按该时区）。
+- **GitHub 代理前缀**：设置项，默认留空（直连 GitHub）；提供“填入 gh-proxy.com”快捷按钮。用于查询 Release 与下载发布包。
+- **更新检测**：启动后及定时检查 GitHub 最新 Release，已安装项目有新版本时在控制台显示更新标识。
+- **自动更新**：设置项，默认关闭；开启后检查到新版本会自动下载、替换并重启项目。
+- **每日备份**：按项目按天生成 `workbuddy2api-hub-20261230.bak.zip` 形式的备份，包含账号、用量与配置，不包含生成的图片。
+- **网关与项目解耦**：项目代码、项目数据、配置和备份全部放在 `/data` 卷；更新网关只需更换镜像，不需要重新安装项目。
+- **CI 构建**：GitHub Actions 运行测试并构建 `linux/amd64`、`linux/arm64` 镜像，推送到 `ghcr.io`。
+
+## 快速开始
+
+### Docker Compose（推荐）
+
+```bash
+cat > docker-compose.yml <<'EOF'
+services:
+  ai-workbranch:
+    image: ghcr.io/kesry/ai-workbranch:latest
+    container_name: ai-workbranch
+    restart: unless-stopped
+    ports:
+      - "48987:48987"
+    environment:
+      TZ: Asia/Shanghai
+      ADMIN_PASSWORD: "改成你自己的密码"
+    volumes:
+      - ./data:/data
+EOF
+
+docker compose up -d
+```
+
+打开 `http://<主机>:48987/`，用 `ADMIN_PASSWORD` 登录。
+
+### Docker Run
+
+```bash
+docker run -d --name ai-workbranch \
+  -p 48987:48987 \
+  -e TZ=Asia/Shanghai \
+  -e ADMIN_PASSWORD=改成你自己的密码 \
+  -v ./data:/data \
+  --restart unless-stopped \
+  ghcr.io/kesry/ai-workbranch:latest
+```
+
+### 登录密码
+
+- 设置了 `ADMIN_PASSWORD` 环境变量：使用该密码。
+- 未设置：首次启动随机生成，保存在 `/data/admin-password`（权限 600），并打印在容器日志里：
+
+```bash
+docker logs ai-workbranch | grep 控制台登录密码
+```
+
+登录使用 HMAC 签名的 `HttpOnly` Cookie 会话，不使用 HTTP Basic。会话有效期 30 天。
+
+## 访问入口
+
+| 地址 | 说明 |
+| --- | --- |
+| `/` | 控制台（项目、备份、设置） |
+| `/workbuddy/` | workbuddy2api-hub 控制台 |
+| `/marvis/` | marvis-proxy 控制台 |
+| `/workbuddy/v1/...` | workbuddy2api-hub API（使用项目 API Key） |
+| `/marvis/v1/...` | marvis-proxy API（使用项目 API Key） |
+
+项目网页受控制台登录保护；API 路径直接透传，由项目自己校验 API Key。
+
+## 数据目录
+
+容器内数据目录为 `/data`：
+
+```text
+/data/
+├── config.json                       # 网关设置
+├── admin-password                    # 未设置 ADMIN_PASSWORD 时生成的登录密码
+├── session-secret                    # 会话签名密钥
+├── logs/
+│   ├── workbuddy2api-hub.log
+│   └── marvis-proxy.log
+├── backups/
+│   ├── workbuddy2api-hub-20261230.bak.zip
+│   └── marvis-proxy-20261230.bak.zip
+└── projects/
+    ├── workbuddy2api-hub/
+    │   ├── app/                      # 解压后的项目代码
+    │   ├── data/accounts/            # 账号与 settings.json
+    │   ├── data/usage/               # 用量数据
+    │   └── state.json                # 已安装版本
+    └── marvis-proxy/
+        ├── app/
+        ├── data/marvis.db            # 账号、用量等
+        ├── config.json               # marvis 配置（含设备指纹）
+        ├── models.json               # 模型表（持久化）
+        └── state.json
+```
+
+备份内容：
+
+- workbuddy2api-hub：`accounts/`、`usage/`（`settings.json` 在 `accounts/` 内）。
+- marvis-proxy：`config.json`、`models.json`、`data/marvis.db`（通过 SQLite 在线备份接口生成一致性副本）。
+
+备份文件名为 `<项目ID>-<YYYYMMDD>.bak.zip`，日期按 `Asia/Shanghai`。默认每天 `03:00` 备份，保留 7 天，均可在设置里修改；也可以在控制台手动备份和下载。
+
+## 设置项
+
+| 设置 | 默认值 | 说明 |
+| --- | --- | --- |
+| GitHub 代理前缀 | 空（直连） | 例如 `https://gh-proxy.com/`。控制台提供一键填入按钮。用于 Release 查询与下载。 |
+| 自动更新 | 关闭 | 开启后检查到新版本自动更新已安装项目。 |
+| 每日备份时间 | `03:00` | `Asia/Shanghai` 时区。 |
+| 备份保留天数 | `7` | 超过天数的 `.bak.zip` 会自动清理。 |
+| 检查更新间隔 | `6` 小时 | 定时检查 GitHub 最新版本。 |
+
+## 更新网关（换新镜像）
+
+```bash
+docker compose pull
+docker compose up -d
+```
+
+`/data` 卷里的项目代码、项目数据、配置与备份都会保留，已安装项目会在网关启动后自动拉起，**不需要重新安装项目**。
+
+## 项目更新机制
+
+- 检查更新：启动 5 秒后检查一次，之后按“检查更新间隔”定时检查；控制台也有“检查更新”按钮。
+- 更新流程：下载新 Release → 校验 `SHA256SUMS` → 解压 → 停止旧进程 → 替换 `app/` → 启动新进程。启动失败会回滚到旧版本。
+- 项目数据目录（`data/`）不参与替换。
+- 自动更新默认关闭，开启后仅在“已安装且检测到更新”时触发。
+
+## 构建与发布
+
+所有编译都在 GitHub Actions 完成，见 [.github/workflows/ci.yml](.github/workflows/ci.yml)：
+
+- `go vet ./...`、`go test ./...`
+- 构建并推送 `linux/amd64`、`linux/arm64` 镜像到 `ghcr.io/<owner>/<repo>`
+- `main` 分支推送 `latest` 与 `sha-*`；`v*` 标签推送语义化版本标签
+
+本地开发需要 Go 1.24+：
+
+```bash
+go test ./...
+go build ./cmd/gateway
+```
+
+本地直接运行时，Go 控制台监听 `127.0.0.1:18080`；Nginx 配置在 [nginx/nginx.conf](nginx/nginx.conf)，对外监听 `48987`。
+
+## 环境变量
+
+| 变量 | 默认值 | 说明 |
+| --- | --- | --- |
+| `TZ` | `Asia/Shanghai` | 时区。 |
+| `ADMIN_PASSWORD` | 空 | 控制台登录密码；留空则自动生成并保存在 `/data/admin-password`。 |
+| `GATEWAY_DATA_DIR` | `/data` | 数据目录。 |
+| `GATEWAY_LISTEN` | `127.0.0.1:18080` | Go 控制台内部监听地址（仅 Nginx 访问）。 |
+| `GITHUB_TOKEN` | 空 | 可选，提高 GitHub API 速率限制。 |
+
+## 说明
+
+- 两个项目均从 GitHub Release 的官方发布包安装，网关不修改项目源码（除运行期注入的子路径适配脚本）。
+- 控制台密码只用于网页登录，不会作为项目的 API Key 使用；项目的 API Key 请在各自控制台里创建。
+- 网关需要能访问 GitHub（或你设置的 GitHub 代理前缀）。
+- WorkBuddy 主账号（intl / cn）登录走设备码轮询，不依赖本地回调，容器部署可直接使用。小浣熊 OAuth 的回调地址可在 WorkBuddy 设置里把 `callback_base` 设为网关的 `/workbuddy` 子路径（例如 `https://你的网关地址/workbuddy`）；CodeArts 登录的回调地址固定为 `127.0.0.1:8788`，当前网关只暴露 `48987`，如需使用 CodeArts 需另行映射 `8788` 端口。

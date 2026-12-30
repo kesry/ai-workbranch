@@ -1,0 +1,372 @@
+(function () {
+  'use strict';
+
+  var state = null;
+  var settingsLoaded = false;
+  var pollTimer = null;
+  var toastTimer = null;
+
+  function $(id) { return document.getElementById(id); }
+
+  function esc(v) {
+    return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+
+  function fmtBytes(n) {
+    if (n == null) return '—';
+    if (n < 1024) return n + ' B';
+    if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
+    if (n < 1024 * 1024 * 1024) return (n / 1024 / 1024).toFixed(1) + ' MB';
+    return (n / 1024 / 1024 / 1024).toFixed(2) + ' GB';
+  }
+
+  function fmtTime(iso) {
+    if (!iso) return '—';
+    var d = new Date(iso);
+    if (isNaN(d.getTime())) return iso;
+    return d.toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false });
+  }
+
+  function toast(msg, isError) {
+    var el = $('toast');
+    el.textContent = msg;
+    el.className = 'toast' + (isError ? ' error' : '');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { el.classList.add('hidden'); }, 4000);
+  }
+
+  function api(path, options) {
+    options = options || {};
+    options.credentials = 'same-origin';
+    options.headers = Object.assign({ 'Content-Type': 'application/json' }, options.headers || {});
+    return fetch(path, options).then(function (resp) {
+      if (resp.status === 401 && path !== '/api/login') {
+        showLogin();
+        throw new Error('未登录');
+      }
+      return resp.text().then(function (text) {
+        var data = {};
+        try { data = text ? JSON.parse(text) : {}; } catch (e) { data = { raw: text }; }
+        if (!resp.ok) throw new Error(data.error || ('请求失败: HTTP ' + resp.status));
+        return data;
+      });
+    });
+  }
+
+  function showLogin() {
+    stopPolling();
+    $('appView').classList.add('hidden');
+    $('loginView').classList.remove('hidden');
+    var input = $('loginPassword');
+    if (input) input.focus();
+  }
+
+  function showApp() {
+    $('loginView').classList.add('hidden');
+    $('appView').classList.remove('hidden');
+    startPolling();
+  }
+
+  function startPolling() {
+    stopPolling();
+    pollTimer = setInterval(loadState, 3000);
+  }
+
+  function stopPolling() {
+    if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+  }
+
+  function loadState() {
+    return api('/api/state').then(function (data) {
+      state = data;
+      showApp();
+      render();
+    }).catch(function (err) {
+      if (err.message !== '未登录') console.error(err);
+    });
+  }
+
+  function render() {
+    if (!state) return;
+    $('versionLine').textContent = '网关 ' + (state.version || 'dev') + ' · ' + (state.timezone || 'Asia/Shanghai');
+    $('backupDir').textContent = state.backups_dir || state.data_dir + '/backups';
+    renderProjects();
+    renderBackups();
+    if (!settingsLoaded) {
+      renderSettings();
+      settingsLoaded = true;
+    }
+  }
+
+  var statusLabels = {
+    not_installed: '未安装',
+    running: '运行中',
+    stopped: '已停止',
+    crashed: '异常退出',
+    installing: '安装中',
+    updating: '更新中',
+    removing: '移除中'
+  };
+
+  function renderProjects() {
+    var list = $('projectList');
+    var projects = state.projects || [];
+    if (!projects.length) {
+      list.innerHTML = '<div class="empty">没有可部署的项目</div>';
+      return;
+    }
+    list.innerHTML = projects.map(function (p) {
+      var status = p.status || 'stopped';
+      var pillClass = status;
+      var label = statusLabels[status] || status;
+      if (status === 'running' && !p.healthy) label = '运行中（未就绪）';
+      var parts = [];
+      parts.push('<div class="card">');
+      parts.push('<div class="card-head"><div><div class="card-title">' + esc(p.name) + '</div>' +
+        '<div class="card-repo">' + esc(p.repo) + '</div></div>' +
+        '<span class="pill ' + esc(pillClass) + '">' + esc(label) + '</span></div>');
+      parts.push('<div class="card-desc">' + esc(p.description) + '</div>');
+      parts.push('<div class="meta-row"><span class="path">' + esc(p.subpath) + '/</span>' +
+        '<span>·</span><span>端口 ' + esc(p.port) + '</span>');
+      if (p.installed) {
+        parts.push('<span>·</span><span>已安装 <b>' + esc(p.version) + '</b></span>');
+        if (p.latest_version) {
+          parts.push('<span>·</span><span>最新 <b>' + esc(p.latest_version) + '</b></span>');
+        }
+      } else if (p.latest_version) {
+        parts.push('<span>·</span><span>最新 <b>' + esc(p.latest_version) + '</b></span>');
+      }
+      parts.push('</div>');
+      if (p.update_available) {
+        parts.push('<div><span class="badge update">有新版本 ' + esc(p.latest_version) + '</span></div>');
+      }
+      if (p.busy) {
+        parts.push('<div class="progress">' + esc(p.progress || '处理中…') + '</div>');
+      }
+      if (p.last_error) {
+        parts.push('<div class="error-line">' + esc(p.last_error) + '</div>');
+      }
+      if (p.check_error) {
+        parts.push('<div class="error-line">检查更新失败：' + esc(p.check_error) + '</div>');
+      }
+      parts.push('<div class="actions">');
+      if (p.busy) {
+        parts.push('<button class="btn" disabled>处理中…</button>');
+      } else if (!p.installed) {
+        parts.push('<button class="btn primary" data-action="install" data-id="' + esc(p.id) + '">安装</button>');
+      } else {
+        parts.push('<a class="btn" href="' + esc(p.open_url) + '" target="_blank" rel="noopener">打开</a>');
+        if (p.update_available) {
+          parts.push('<button class="btn primary" data-action="update" data-id="' + esc(p.id) + '">更新到 ' + esc(p.latest_version) + '</button>');
+        }
+        parts.push('<button class="btn" data-action="restart" data-id="' + esc(p.id) + '">重启</button>');
+        if (p.running) {
+          parts.push('<button class="btn" data-action="stop" data-id="' + esc(p.id) + '">停止</button>');
+        } else {
+          parts.push('<button class="btn" data-action="start" data-id="' + esc(p.id) + '">启动</button>');
+        }
+        parts.push('<button class="btn" data-action="logs" data-id="' + esc(p.id) + '">日志</button>');
+        parts.push('<button class="btn danger" data-action="remove" data-id="' + esc(p.id) + '">移除</button>');
+      }
+      parts.push('</div>');
+      parts.push('</div>');
+      return parts.join('');
+    }).join('');
+  }
+
+  function renderBackups() {
+    var tbody = $('backupList');
+    var backups = state.backups || [];
+    if (!backups.length) {
+      tbody.innerHTML = '<tr><td colspan="5" class="empty">还没有备份</td></tr>';
+      return;
+    }
+    tbody.innerHTML = backups.map(function (b) {
+      return '<tr>' +
+        '<td>' + esc(b.name) + '</td>' +
+        '<td>' + esc(b.project) + '</td>' +
+        '<td>' + esc(b.date) + '</td>' +
+        '<td>' + esc(fmtBytes(b.size)) + '</td>' +
+        '<td><a class="btn" href="/api/backups/download?name=' + encodeURIComponent(b.name) + '">下载</a> ' +
+        '<button class="btn danger" data-backup-delete="' + esc(b.name) + '">删除</button></td>' +
+        '</tr>';
+    }).join('');
+  }
+
+  function renderSettings() {
+    var s = state.settings || {};
+    $('proxyPrefix').value = s.github_proxy_prefix || '';
+    $('autoUpdate').checked = !!s.auto_update;
+    $('backupTime').value = s.backup_time || '03:00';
+    $('backupRetention').value = s.backup_retention_days || 7;
+    $('checkInterval').value = s.update_check_interval_hours || 6;
+  }
+
+  function projectAction(id, action) {
+    if (action === 'remove' && !confirm('确定移除项目 ' + id + '？项目数据也会一并删除。')) return;
+    if (action === 'update' && !confirm('确定更新项目 ' + id + '？')) return;
+    if (action === 'logs') {
+      openLogs(id);
+      return;
+    }
+    api('/api/projects/' + encodeURIComponent(id) + '/' + action, { method: 'POST', body: '{}' })
+      .then(function () {
+        toast('已提交：' + action);
+        setTimeout(loadState, 500);
+      })
+      .catch(function (err) { toast(err.message, true); });
+  }
+
+  function openLogs(id) {
+    $('logTitle').textContent = id + ' 日志';
+    $('logContent').textContent = '加载中…';
+    $('logModal').classList.remove('hidden');
+    fetch('/api/projects/' + encodeURIComponent(id) + '/logs?bytes=131072', { credentials: 'same-origin' })
+      .then(function (resp) {
+        if (resp.status === 401) { showLogin(); throw new Error('未登录'); }
+        if (!resp.ok) throw new Error('加载日志失败: HTTP ' + resp.status);
+        return resp.text();
+      })
+      .then(function (text) {
+        $('logContent').textContent = text || '（暂无日志）';
+        var pre = $('logContent');
+        pre.scrollTop = pre.scrollHeight;
+      })
+      .catch(function (err) { $('logContent').textContent = err.message; });
+  }
+
+  function updateClock() {
+    var now = new Date();
+    try {
+      $('clock').textContent = now.toLocaleString('zh-CN', {
+        timeZone: 'Asia/Shanghai', hour12: false,
+        month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit'
+      });
+    } catch (e) {
+      $('clock').textContent = now.toLocaleString();
+    }
+  }
+
+  function safeNext() {
+    var params = new URLSearchParams(location.search);
+    var next = params.get('next');
+    if (!next || next.charAt(0) !== '/' || next.charAt(1) === '/' || next.indexOf('/api') === 0) return '/';
+    return next;
+  }
+
+  function bind() {
+    $('loginForm').addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      var btn = $('loginBtn');
+      btn.disabled = true;
+      $('loginError').textContent = '';
+      api('/api/login', {
+        method: 'POST',
+        body: JSON.stringify({ password: $('loginPassword').value })
+      }).then(function () {
+        btn.disabled = false;
+        location.href = safeNext();
+      }).catch(function (err) {
+        btn.disabled = false;
+        $('loginError').textContent = err.message;
+      });
+    });
+
+    $('logoutBtn').addEventListener('click', function () {
+      api('/api/logout', { method: 'POST', body: '{}' }).then(showLogin).catch(function () { showLogin(); });
+    });
+
+    document.querySelectorAll('.tab').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        document.querySelectorAll('.tab').forEach(function (b) { b.classList.remove('active'); });
+        btn.classList.add('active');
+        ['projects', 'backups', 'settings'].forEach(function (name) {
+          $('tab-' + name).classList.toggle('hidden', name !== btn.dataset.tab);
+        });
+        if (btn.dataset.tab === 'settings') {
+          settingsLoaded = false;
+          if (state) renderSettings();
+          settingsLoaded = true;
+        }
+      });
+    });
+
+    $('projectList').addEventListener('click', function (ev) {
+      var btn = ev.target.closest('button[data-action]');
+      if (!btn) return;
+      projectAction(btn.dataset.id, btn.dataset.action);
+    });
+
+    $('backupList').addEventListener('click', function (ev) {
+      var btn = ev.target.closest('button[data-backup-delete]');
+      if (!btn) return;
+      var name = btn.dataset.backupDelete;
+      if (!confirm('确定删除备份 ' + name + '？')) return;
+      api('/api/backups/delete', { method: 'POST', body: JSON.stringify({ name: name }) })
+        .then(function () { toast('已删除'); loadState(); })
+        .catch(function (err) { toast(err.message, true); });
+    });
+
+    $('checkUpdatesBtn').addEventListener('click', function () {
+      api('/api/check-updates', { method: 'POST', body: '{}' })
+        .then(function () { toast('正在检查更新…'); setTimeout(loadState, 2000); })
+        .catch(function (err) { toast(err.message, true); });
+    });
+
+    $('backupAllBtn').addEventListener('click', function () {
+      var btn = $('backupAllBtn');
+      btn.disabled = true;
+      api('/api/backups/run', { method: 'POST', body: '{}' })
+        .then(function (data) {
+          btn.disabled = false;
+          toast('备份完成：' + ((data.names || []).join(', ') || '无已安装项目'));
+          loadState();
+        })
+        .catch(function (err) { btn.disabled = false; toast(err.message, true); });
+    });
+
+    $('fillProxyBtn').addEventListener('click', function () {
+      $('proxyPrefix').value = 'https://gh-proxy.com/';
+    });
+
+    $('settingsForm').addEventListener('submit', function (ev) {
+      ev.preventDefault();
+      var payload = {
+        github_proxy_prefix: $('proxyPrefix').value.trim(),
+        auto_update: $('autoUpdate').checked,
+        backup_time: $('backupTime').value,
+        backup_retention_days: parseInt($('backupRetention').value, 10),
+        update_check_interval_hours: parseInt($('checkInterval').value, 10)
+      };
+      api('/api/settings', { method: 'PUT', body: JSON.stringify(payload) })
+        .then(function (saved) {
+          state.settings = saved;
+          $('settingsMsg').textContent = '已保存';
+          toast('设置已保存');
+          setTimeout(function () { $('settingsMsg').textContent = ''; }, 3000);
+          if (saved.auto_update) setTimeout(loadState, 1500);
+        })
+        .catch(function (err) { toast(err.message, true); });
+    });
+
+    $('logClose').addEventListener('click', function () { $('logModal').classList.add('hidden'); });
+    $('logModal').addEventListener('click', function (ev) {
+      if (ev.target === $('logModal')) $('logModal').classList.add('hidden');
+    });
+  }
+
+  function boot() {
+    bind();
+    updateClock();
+    setInterval(updateClock, 1000);
+    loadState();
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', boot);
+  } else {
+    boot();
+  }
+})();

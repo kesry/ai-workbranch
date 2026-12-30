@@ -1,0 +1,16 @@
+services:
+  ai-workbranch:
+    image: ghcr.io/kesry/ai-workbranch:latest
+    container_name: ai-workbranch
+    restart: unless-stopped
+    ports:
+      - "48987:48987"
+    environment:
+      TZ: Asia/Shanghai
+      # 控制台登录密码。留空则首次启动随机生成，保存在 /data/admin-password 并打印在日志中。
+      ADMIN_PASSWORD: "${ADMIN_PASSWORD:-}"
+      # 可选：提高 GitHub API 速率限制。
+      GITHUB_TOKEN: "${GITHUB_TOKEN:-}"
+    volumes:
+      # 项目文件、账号数据、配置和备份都在这里；换网关镜像不会丢。
+      - ./data:/data

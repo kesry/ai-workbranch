@@ -1,0 +1,57 @@
+package config
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestDefaultAndNormalize(t *testing.T) {
+	c := Default()
+	if c.GitHubProxyPrefix != "" {
+		t.Fatalf("默认代理前缀应为空，得到 %q", c.GitHubProxyPrefix)
+	}
+	if c.AutoUpdate {
+		t.Fatal("默认自动更新应关闭")
+	}
+	c.GitHubProxyPrefix = "gh-proxy.com"
+	c.BackupTime = "99:99"
+	c.BackupRetentionDays = 0
+	c.Normalize()
+	if c.GitHubProxyPrefix != "https://gh-proxy.com/" {
+		t.Fatalf("代理前缀归一化错误: %q", c.GitHubProxyPrefix)
+	}
+	if c.BackupTime != "03:00" {
+		t.Fatalf("非法备份时间应回退为 03:00，得到 %q", c.BackupTime)
+	}
+	if c.BackupRetentionDays != 1 {
+		t.Fatalf("保留天数应至少为 1，得到 %d", c.BackupRetentionDays)
+	}
+}
+
+func TestStoreRoundTrip(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.json")
+	store, err := NewStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := store.Get()
+	cfg.AutoUpdate = true
+	cfg.GitHubProxyPrefix = "https://gh-proxy.com"
+	cfg.BackupRetentionDays = 14
+	if err := store.Set(cfg); err != nil {
+		t.Fatal(err)
+	}
+	reloaded, err := NewStore(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := reloaded.Get()
+	if !got.AutoUpdate || got.GitHubProxyPrefix != "https://gh-proxy.com/" || got.BackupRetentionDays != 14 {
+		t.Fatalf("配置未正确持久化: %+v", got)
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Fatal(err)
+	}
+}
