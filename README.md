@@ -18,6 +18,7 @@
 - **WebUI 切换**：控制台设置当前 WebUI 项目；项目 WebUI 在 `48988` 根路径运行，编译型前端不需要子路径改写。
 - **WebUI 按需打开**：WebUI 默认不打开，从控制台点击“打开 WebUI”后生效；默认 3 分钟无访问自动关闭。
 - **WebUI Basic 认证**：每个项目可单独设置 HTTP Basic 用户名/密码，也可以不设置。
+- **控制台界面**：支持亮色 / 暗色 / 跟随系统主题，默认跟随系统；日志、项目设置和确认操作统一使用模态弹窗。
 - **统一登录**：控制台和两个项目的网页统一使用控制台密码登录（Cookie 会话，**不是 HTTP Basic**）。项目自己的 API 仍使用项目自带的 API Key，`/workbuddy/v1/` 与 `/marvis/v1/` 不要求控制台登录。
 - **时区**：固定 `Asia/Shanghai`（容器、进程、备份时间均按该时区）。
 - **GitHub 代理前缀**：设置项，默认留空（直连 GitHub）；提供“填入 gh-proxy.com”快捷按钮。用于查询 Release 与下载发布包。
@@ -76,6 +77,8 @@ docker logs ai-workbranch | grep 控制台登录密码
 ```
 
 登录使用 HMAC 签名的 `HttpOnly` Cookie 会话，不使用 HTTP Basic。会话有效期 30 天。
+
+控制台顶部有主题切换按钮，按“跟随系统 → 亮色 → 暗色”循环，默认跟随系统；选择保存在浏览器 localStorage。
 
 ## 访问入口
 

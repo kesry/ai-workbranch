@@ -4,6 +4,17 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AI 网关控制台</title>
+<script>
+(function () {
+  try {
+    var mode = localStorage.getItem('aiwg-theme') || 'auto';
+    if (!/^(auto|light|dark)$/.test(mode)) mode = 'auto';
+    var dark = mode === 'dark' || (mode === 'auto' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+    document.documentElement.dataset.themeMode = mode;
+  } catch (e) {}
+})();
+</script>
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
@@ -17,6 +28,7 @@
     <button type="submit" id="loginBtn">登录</button>
     <div id="loginError" class="error"></div>
     <p class="hint">密码由 <code>ADMIN_PASSWORD</code> 环境变量指定；未设置时保存在数据目录的 <code>admin-password</code> 文件并打印在容器日志中。</p>
+    <button type="button" id="loginThemeToggle" class="btn ghost theme-toggle login-theme">主题：跟随系统</button>
   </form>
 </div>
 
@@ -30,6 +42,7 @@
       </div>
     </div>
     <div class="top-actions">
+      <button id="themeToggle" type="button" class="btn ghost theme-toggle">主题：跟随系统</button>
       <span id="clock" class="clock"></span>
       <span id="webuiStatus" class="hint"></span>
       <a id="openWebuiBtn" class="btn" href="/webui/open" target="_blank" rel="noopener">打开 WebUI</a>
@@ -115,57 +128,81 @@
   </main>
 </div>
 
-<div id="logModal" class="modal hidden">
-  <div class="modal-card">
+<div id="logModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="logTitle">
+  <div class="modal-card modal-xl">
     <div class="modal-head">
       <h3 id="logTitle">日志</h3>
-      <button id="logClose" class="btn ghost">关闭</button>
+      <div class="modal-actions">
+        <button id="logRefresh" type="button" class="btn ghost">刷新</button>
+        <button type="button" id="logClose" class="modal-close" data-close-modal="logModal" aria-label="关闭">×</button>
+      </div>
     </div>
-    <pre id="logContent" class="log"></pre>
+    <div class="modal-body modal-body-log">
+      <pre id="logContent" class="log" tabindex="-1"></pre>
+    </div>
   </div>
 </div>
 
-<div id="projectSettingsModal" class="modal hidden">
-  <div class="modal-card">
+<div id="projectSettingsModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="psTitle">
+  <div class="modal-card modal-lg">
     <div class="modal-head">
       <h3 id="psTitle">项目设置</h3>
-      <button id="psClose" class="btn ghost">关闭</button>
+      <button type="button" id="psClose" class="modal-close" data-close-modal="projectSettingsModal" aria-label="关闭">×</button>
     </div>
-    <form id="psForm" class="settings ps-form">
-      <label>仓库地址
-        <input id="psRepo" type="text" placeholder="owner/repo 或 https://github.com/owner/repo">
-        <small id="psRepoHint"></small>
-      </label>
-      <label>启动命令（留空使用默认命令）
-        <textarea id="psStart" rows="3" placeholder="留空使用默认命令"></textarea>
-        <small id="psStartHint"></small>
-      </label>
-      <label class="switch-row">
-        <input id="psWebuiEnabled" type="checkbox">
-        <span>允许 WebUI 访问</span>
-        <small>关闭后该项目不能作为当前 WebUI 通过 48988 访问。</small>
-      </label>
-      <label class="switch-row">
-        <input id="psWebuiBasicEnabled" type="checkbox">
-        <span>启用 WebUI HTTP Basic 认证</span>
-        <small>不同项目可以设置不同的用户名和密码；关闭则该项目不启用 Basic 认证。</small>
-      </label>
-      <label>Basic 用户名
-        <input id="psWebuiBasicUser" type="text" placeholder="默认 admin">
-      </label>
-      <label>Basic 密码
-        <input id="psWebuiBasicPassword" type="password" placeholder="留空表示保持当前密码">
-        <small id="psWebuiBasicHint"></small>
-      </label>
-      <label id="psMarvisRow">marvis_qimei36（仅 marvis-proxy）
-        <input id="psMarvisQimei" type="text" placeholder="36 位十六进制，留空表示不设置">
-        <small>写入 marvis 的 config.json；保存后会重启 marvis 使其生效。</small>
-      </label>
-      <div class="form-actions">
+    <form id="psForm" class="modal-form">
+      <div class="modal-body settings">
+        <label>仓库地址
+          <input id="psRepo" type="text" placeholder="owner/repo 或 https://github.com/owner/repo">
+          <small id="psRepoHint"></small>
+        </label>
+        <label>启动命令（留空使用默认命令）
+          <textarea id="psStart" rows="3" placeholder="留空使用默认命令"></textarea>
+          <small id="psStartHint"></small>
+        </label>
+        <label class="switch-row">
+          <input id="psWebuiEnabled" type="checkbox">
+          <span>允许 WebUI 访问</span>
+          <small>关闭后该项目不能作为当前 WebUI 通过 48988 访问。</small>
+        </label>
+        <label class="switch-row">
+          <input id="psWebuiBasicEnabled" type="checkbox">
+          <span>启用 WebUI HTTP Basic 认证</span>
+          <small>不同项目可以设置不同的用户名和密码；关闭则该项目不启用 Basic 认证。</small>
+        </label>
+        <label>Basic 用户名
+          <input id="psWebuiBasicUser" type="text" placeholder="默认 admin">
+        </label>
+        <label>Basic 密码
+          <input id="psWebuiBasicPassword" type="password" placeholder="留空表示保持当前密码">
+          <small id="psWebuiBasicHint"></small>
+        </label>
+        <label id="psMarvisRow">marvis_qimei36（仅 marvis-proxy）
+          <input id="psMarvisQimei" type="text" placeholder="36 位十六进制，留空表示不设置">
+          <small>写入 marvis 的 config.json；保存后会重启 marvis 使其生效。</small>
+        </label>
+      </div>
+      <div class="modal-foot">
+        <span id="psMsg" class="hint modal-msg"></span>
+        <button type="button" class="btn" data-close-modal="projectSettingsModal">取消</button>
         <button type="submit" class="btn primary">保存</button>
-        <span id="psMsg" class="hint"></span>
       </div>
     </form>
+  </div>
+</div>
+
+<div id="confirmModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
+  <div class="modal-card modal-sm">
+    <div class="modal-head">
+      <h3 id="confirmTitle">确认</h3>
+      <button type="button" class="modal-close" data-close-modal="confirmModal" aria-label="关闭">×</button>
+    </div>
+    <div class="modal-body">
+      <p id="confirmMessage" class="confirm-message"></p>
+    </div>
+    <div class="modal-foot">
+      <button type="button" id="confirmCancel" class="btn">取消</button>
+      <button type="button" id="confirmOk" class="btn primary">确认</button>
+    </div>
   </div>
 </div>
 

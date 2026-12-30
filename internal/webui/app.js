@@ -4,8 +4,14 @@
   var state = null;
   var settingsLoaded = false;
   var settingsProject = null;
+  var currentLogProject = null;
   var pollTimer = null;
   var toastTimer = null;
+  var themeMode = 'auto';
+  var themeMedia = null;
+  var modalStack = [];
+  var modalLastFocus = {};
+  var confirmResolver = null;
 
   function $(id) { return document.getElementById(id); }
 
@@ -42,6 +48,87 @@
     el.className = 'toast' + (isError ? ' error' : '');
     clearTimeout(toastTimer);
     toastTimer = setTimeout(function () { el.classList.add('hidden'); }, 4000);
+  }
+
+  function applyTheme() {
+    var dark = themeMode === 'dark' || (themeMode === 'auto' && themeMedia && themeMedia.matches);
+    document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+    document.documentElement.dataset.themeMode = themeMode;
+    var label = themeMode === 'auto' ? '主题：跟随系统' : (themeMode === 'dark' ? '主题：暗色' : '主题：亮色');
+    ['themeToggle', 'loginThemeToggle'].forEach(function (id) {
+      var el = $(id);
+      if (el) el.textContent = label;
+    });
+  }
+
+  function initTheme() {
+    try {
+      var saved = localStorage.getItem('aiwg-theme') || 'auto';
+      if (/^(auto|light|dark)$/.test(saved)) themeMode = saved;
+    } catch (e) { /* ignore */ }
+    if (window.matchMedia) {
+      themeMedia = window.matchMedia('(prefers-color-scheme: dark)');
+      if (themeMedia.addEventListener) themeMedia.addEventListener('change', applyTheme);
+      else if (themeMedia.addListener) themeMedia.addListener(applyTheme);
+    }
+    applyTheme();
+  }
+
+  function cycleTheme() {
+    themeMode = themeMode === 'auto' ? 'light' : (themeMode === 'light' ? 'dark' : 'auto');
+    try { localStorage.setItem('aiwg-theme', themeMode); } catch (e) { /* ignore */ }
+    applyTheme();
+  }
+
+  function openModal(id, focusSelector) {
+    var el = $(id);
+    if (!el || !el.classList.contains('hidden')) return;
+    modalLastFocus[id] = document.activeElement;
+    el.classList.remove('hidden');
+    modalStack.push(id);
+    document.body.classList.add('modal-open');
+    var focusEl = focusSelector ? el.querySelector(focusSelector) : el.querySelector('input,textarea,select,button');
+    if (focusEl) setTimeout(function () { try { focusEl.focus(); } catch (e) {} }, 0);
+  }
+
+  function closeModal(id) {
+    if (id === 'confirmModal') {
+      settleConfirm(false);
+      return;
+    }
+    var el = $(id);
+    if (!el) return;
+    el.classList.add('hidden');
+    modalStack = modalStack.filter(function (x) { return x !== id; });
+    if (!modalStack.length) document.body.classList.remove('modal-open');
+    var prev = modalLastFocus[id];
+    if (prev && prev.focus) { try { prev.focus(); } catch (e) {} }
+    delete modalLastFocus[id];
+  }
+
+  function settleConfirm(value) {
+    var resolver = confirmResolver;
+    confirmResolver = null;
+    var el = $('confirmModal');
+    if (el) el.classList.add('hidden');
+    modalStack = modalStack.filter(function (x) { return x !== 'confirmModal'; });
+    if (!modalStack.length) document.body.classList.remove('modal-open');
+    var prev = modalLastFocus['confirmModal'];
+    if (prev && prev.focus) { try { prev.focus(); } catch (e) {} }
+    delete modalLastFocus['confirmModal'];
+    if (resolver) resolver(value);
+  }
+
+  function uiConfirm(message, options) {
+    options = options || {};
+    return new Promise(function (resolve) {
+      confirmResolver = resolve;
+      $('confirmTitle').textContent = options.title || '确认';
+      $('confirmMessage').textContent = message;
+      $('confirmOk').textContent = options.okText || '确认';
+      $('confirmOk').className = 'btn ' + (options.danger ? 'danger' : 'primary');
+      openModal('confirmModal', '#confirmOk');
+    });
   }
 
   function api(path, options) {
@@ -233,8 +320,6 @@
   }
 
   function projectAction(id, action) {
-    if (action === 'remove' && !confirm('确定移除项目 ' + id + '？项目数据也会一并删除。')) return;
-    if (action === 'update' && !confirm('确定更新项目 ' + id + '？')) return;
     if (action === 'logs') {
       openLogs(id);
       return;
@@ -249,6 +334,22 @@
         .catch(function (err) { toast(err.message, true); });
       return;
     }
+    if (action === 'remove') {
+      uiConfirm('确定移除项目 ' + id + '？项目数据也会一并删除。', {
+        title: '移除项目', okText: '移除', danger: true
+      }).then(function (ok) { if (ok) doProjectAction(id, action); });
+      return;
+    }
+    if (action === 'update') {
+      uiConfirm('确定更新项目 ' + id + '？', {
+        title: '更新项目', okText: '更新'
+      }).then(function (ok) { if (ok) doProjectAction(id, action); });
+      return;
+    }
+    doProjectAction(id, action);
+  }
+
+  function doProjectAction(id, action) {
     api('/api/projects/' + encodeURIComponent(id) + '/' + action, { method: 'POST', body: '{}' })
       .then(function () {
         toast('已提交：' + action);
@@ -258,9 +359,17 @@
   }
 
   function openLogs(id) {
+    currentLogProject = id;
     $('logTitle').textContent = id + ' 日志';
     $('logContent').textContent = '加载中…';
-    $('logModal').classList.remove('hidden');
+    openModal('logModal', '#logContent');
+    loadLogs();
+  }
+
+  function loadLogs() {
+    if (!currentLogProject) return;
+    var id = currentLogProject;
+    $('logContent').textContent = '加载中…';
     fetch('/api/projects/' + encodeURIComponent(id) + '/logs?bytes=131072', { credentials: 'same-origin' })
       .then(function (resp) {
         if (resp.status === 401) { showLogin(); throw new Error('未登录'); }
@@ -281,7 +390,7 @@
     $('psMsg').textContent = '';
     $('psRepo').value = '';
     $('psStart').value = '';
-    $('projectSettingsModal').classList.remove('hidden');
+    openModal('projectSettingsModal', '#psRepo');
     api('/api/projects/' + encodeURIComponent(id) + '/settings')
       .then(function (data) {
         $('psRepo').value = data.repo || '';
@@ -322,7 +431,7 @@
       })
     }).then(function (data) {
       toast(data && data.qimei_restarting ? '已保存，marvis 正在重启' : '项目设置已保存');
-      $('projectSettingsModal').classList.add('hidden');
+      closeModal('projectSettingsModal');
       loadState();
     }).catch(function (err) {
       $('psMsg').textContent = err.message;
@@ -356,6 +465,10 @@
   }
 
   function bind() {
+    $('themeToggle').addEventListener('click', cycleTheme);
+    $('loginThemeToggle').addEventListener('click', cycleTheme);
+    $('logRefresh').addEventListener('click', loadLogs);
+
     $('loginForm').addEventListener('submit', function (ev) {
       ev.preventDefault();
       var btn = $('loginBtn');
@@ -420,10 +533,14 @@
       var btn = ev.target.closest('button[data-backup-delete]');
       if (!btn) return;
       var name = btn.dataset.backupDelete;
-      if (!confirm('确定删除备份 ' + name + '？')) return;
-      api('/api/backups/delete', { method: 'POST', body: JSON.stringify({ name: name }) })
-        .then(function () { toast('已删除'); loadState(); })
-        .catch(function (err) { toast(err.message, true); });
+      uiConfirm('确定删除备份 ' + name + '？', {
+        title: '删除备份', okText: '删除', danger: true
+      }).then(function (ok) {
+        if (!ok) return;
+        api('/api/backups/delete', { method: 'POST', body: JSON.stringify({ name: name }) })
+          .then(function () { toast('已删除'); loadState(); })
+          .catch(function (err) { toast(err.message, true); });
+      });
     });
 
     $('checkUpdatesBtn').addEventListener('click', function () {
@@ -471,18 +588,28 @@
         .catch(function (err) { toast(err.message, true); });
     });
 
-    $('logClose').addEventListener('click', function () { $('logModal').classList.add('hidden'); });
-    $('logModal').addEventListener('click', function (ev) {
-      if (ev.target === $('logModal')) $('logModal').classList.add('hidden');
+    document.querySelectorAll('[data-close-modal]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        closeModal(btn.getAttribute('data-close-modal'));
+      });
     });
-    $('psClose').addEventListener('click', function () { $('projectSettingsModal').classList.add('hidden'); });
-    $('projectSettingsModal').addEventListener('click', function (ev) {
-      if (ev.target === $('projectSettingsModal')) $('projectSettingsModal').classList.add('hidden');
+    document.querySelectorAll('.modal').forEach(function (el) {
+      el.addEventListener('mousedown', function (ev) {
+        if (ev.target === el) closeModal(el.id);
+      });
     });
+    document.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Escape' && modalStack.length) {
+        closeModal(modalStack[modalStack.length - 1]);
+      }
+    });
+    $('confirmCancel').addEventListener('click', function () { settleConfirm(false); });
+    $('confirmOk').addEventListener('click', function () { settleConfirm(true); });
     $('psForm').addEventListener('submit', saveProjectSettings);
   }
 
   function boot() {
+    initTheme();
     bind();
     updateClock();
     setInterval(updateClock, 1000);
