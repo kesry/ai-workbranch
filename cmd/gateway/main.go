@@ -36,7 +36,8 @@ func main() {
 	}
 
 	dataDir := envOr("GATEWAY_DATA_DIR", "/data")
-	listen := envOr("GATEWAY_LISTEN", "0.0.0.0:48987")
+	consoleListen := envOr("GATEWAY_LISTEN", "127.0.0.1:18080")
+	proxyListen := envOr("GATEWAY_PROXY_LISTEN", "127.0.0.1:18081")
 	if v := os.Getenv("GATEWAY_VERSION"); v != "" {
 		version = v
 	}
@@ -83,21 +84,34 @@ func main() {
 		}
 	}()
 
-	httpServer := &http.Server{
-		Addr:              listen,
-		Handler:           srv.Handler(),
+	consoleServer := &http.Server{
+		Addr:              consoleListen,
+		Handler:           srv.ConsoleHandler(),
+		ReadHeaderTimeout: 15 * time.Second,
+	}
+	proxyServer := &http.Server{
+		Addr:              proxyListen,
+		Handler:           srv.ProjectHandler(),
 		ReadHeaderTimeout: 15 * time.Second,
 	}
 	go func() {
 		<-ctx.Done()
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		_ = httpServer.Shutdown(shutdownCtx)
+		_ = consoleServer.Shutdown(shutdownCtx)
+		_ = proxyServer.Shutdown(shutdownCtx)
 	}()
 
-	log.Printf("AI 网关控制台已启动，监听 %s，数据目录 %s，版本 %s", listen, dataDir, version)
-	if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-		log.Fatalf("HTTP 服务退出: %v", err)
+	log.Printf("AI 网关已启动：控制台 %s，项目代理 %s，数据目录 %s，版本 %s", consoleListen, proxyListen, dataDir, version)
+	errCh := make(chan error, 2)
+	go func() { errCh <- consoleServer.ListenAndServe() }()
+	go func() { errCh <- proxyServer.ListenAndServe() }()
+	for i := 0; i < 2; i++ {
+		err := <-errCh
+		if err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Printf("HTTP 服务退出: %v", err)
+			stop()
+		}
 	}
 	// ListenAndServe 返回后再停项目进程，避免主进程提前退出留下孤儿进程。
 	pm.Shutdown()
