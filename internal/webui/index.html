@@ -99,6 +99,13 @@
           <input id="webuiIdle" type="number" min="1" max="1440" required>
           <small>WebUI 默认不打开；打开后超过该时间无访问会自动关闭，需要重新从控制台打开。</small>
         </label>
+        <label>WebUI 访问
+          <div class="inline">
+            <button type="button" id="settingsOpenWebui" class="btn">打开 WebUI</button>
+            <button type="button" id="settingsCloseWebui" class="btn">关闭 WebUI</button>
+          </div>
+          <small>WebUI 默认不打开；也可以在这里手动打开/关闭，空闲超时会自动关闭。</small>
+        </label>
         <div class="form-actions">
           <button type="submit" class="btn primary">保存设置</button>
           <span id="settingsMsg" class="hint"></span>

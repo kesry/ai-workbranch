@@ -102,7 +102,9 @@
     $('openWebuiBtn').href = '/webui/open';
     var webuiOpen = !!(state.settings && state.settings.webui_enabled);
     $('webuiStatus').textContent = webuiOpen ? 'WebUI 已打开' : 'WebUI 已关闭';
-    $('closeWebuiBtn').classList.toggle('hidden', !webuiOpen);
+    $('closeWebuiBtn').disabled = !webuiOpen;
+    $('settingsOpenWebui').disabled = webuiOpen;
+    $('settingsCloseWebui').disabled = !webuiOpen;
     renderProjects();
     renderBackups();
     if (!settingsLoaded) {
@@ -376,6 +378,18 @@
     });
 
     $('closeWebuiBtn').addEventListener('click', function () {
+      api('/api/webui/close', { method: 'POST', body: '{}' })
+        .then(function () { toast('WebUI 已关闭'); loadState(); })
+        .catch(function (err) { toast(err.message, true); });
+    });
+
+    $('settingsOpenWebui').addEventListener('click', function () {
+      api('/api/webui/open', { method: 'POST', body: '{}' })
+        .then(function () { toast('WebUI 已打开'); loadState(); })
+        .catch(function (err) { toast(err.message, true); });
+    });
+
+    $('settingsCloseWebui').addEventListener('click', function () {
       api('/api/webui/close', { method: 'POST', body: '{}' })
         .then(function () { toast('WebUI 已关闭'); loadState(); })
         .catch(function (err) { toast(err.message, true); });
