@@ -55,10 +55,24 @@
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
     document.documentElement.dataset.themeMode = themeMode;
     var label = themeMode === 'auto' ? '主题：跟随系统' : (themeMode === 'dark' ? '主题：暗色' : '主题：亮色');
+    var icon = themeIcon(themeMode);
     ['themeToggle', 'loginThemeToggle'].forEach(function (id) {
       var el = $(id);
-      if (el) el.textContent = label;
+      if (!el) return;
+      el.innerHTML = icon;
+      el.title = label;
+      el.setAttribute('aria-label', label);
     });
+  }
+
+  function themeIcon(mode) {
+    if (mode === 'light') {
+      return '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+    }
+    if (mode === 'dark') {
+      return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 15.5A8.5 8.5 0 0 1 8.5 4 8.5 8.5 0 1 0 20 15.5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>';
+    }
+    return '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor"/></svg>';
   }
 
   function initTheme() {
@@ -188,10 +202,10 @@
     $('backupDir').textContent = state.backups_dir || state.data_dir + '/backups';
     $('openWebuiBtn').href = '/webui/open';
     var webuiOpen = !!(state.settings && state.settings.webui_enabled);
-    $('webuiStatus').textContent = webuiOpen ? 'WebUI 已打开' : 'WebUI 已关闭';
-    $('closeWebuiBtn').disabled = !webuiOpen;
-    $('settingsOpenWebui').disabled = webuiOpen;
-    $('settingsCloseWebui').disabled = !webuiOpen;
+    $('webuiStatus').textContent = webuiOpen ? '已打开' : '已关闭';
+    $('webuiToggle').checked = webuiOpen;
+    $('settingsWebuiToggle').checked = webuiOpen;
+    $('openWebuiBtn').classList.toggle('hidden', !webuiOpen);
     renderProjects();
     renderBackups();
     if (!settingsLoaded) {
@@ -490,23 +504,18 @@
       api('/api/logout', { method: 'POST', body: '{}' }).then(showLogin).catch(function () { showLogin(); });
     });
 
-    $('closeWebuiBtn').addEventListener('click', function () {
-      api('/api/webui/close', { method: 'POST', body: '{}' })
-        .then(function () { toast('WebUI 已关闭'); loadState(); })
-        .catch(function (err) { toast(err.message, true); });
-    });
-
-    $('settingsOpenWebui').addEventListener('click', function () {
-      api('/api/webui/open', { method: 'POST', body: '{}' })
-        .then(function () { toast('WebUI 已打开'); loadState(); })
-        .catch(function (err) { toast(err.message, true); });
-    });
-
-    $('settingsCloseWebui').addEventListener('click', function () {
-      api('/api/webui/close', { method: 'POST', body: '{}' })
-        .then(function () { toast('WebUI 已关闭'); loadState(); })
-        .catch(function (err) { toast(err.message, true); });
-    });
+    function setWebUI(open) {
+      if (state && state.settings) state.settings.webui_enabled = open;
+      $('webuiToggle').checked = open;
+      $('settingsWebuiToggle').checked = open;
+      $('webuiStatus').textContent = open ? '已打开' : '已关闭';
+      $('openWebuiBtn').classList.toggle('hidden', !open);
+      api(open ? '/api/webui/open' : '/api/webui/close', { method: 'POST', body: '{}' })
+        .then(function () { toast(open ? 'WebUI 已打开' : 'WebUI 已关闭'); loadState(); })
+        .catch(function (err) { toast(err.message, true); loadState(); });
+    }
+    $('webuiToggle').addEventListener('change', function () { setWebUI(this.checked); });
+    $('settingsWebuiToggle').addEventListener('change', function () { setWebUI(this.checked); });
 
     document.querySelectorAll('.tab').forEach(function (btn) {
       btn.addEventListener('click', function () {

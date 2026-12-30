@@ -28,7 +28,7 @@
     <button type="submit" id="loginBtn">登录</button>
     <div id="loginError" class="error"></div>
     <p class="hint">密码由 <code>ADMIN_PASSWORD</code> 环境变量指定；未设置时保存在数据目录的 <code>admin-password</code> 文件并打印在容器日志中。</p>
-    <button type="button" id="loginThemeToggle" class="btn ghost theme-toggle login-theme">主题：跟随系统</button>
+    <button type="button" id="loginThemeToggle" class="icon-btn login-theme" title="主题：跟随系统" aria-label="切换主题"></button>
   </form>
 </div>
 
@@ -42,11 +42,15 @@
       </div>
     </div>
     <div class="top-actions">
-      <button id="themeToggle" type="button" class="btn ghost theme-toggle">主题：跟随系统</button>
+      <button id="themeToggle" type="button" class="icon-btn" title="主题：跟随系统" aria-label="切换主题"></button>
       <span id="clock" class="clock"></span>
       <span id="webuiStatus" class="hint"></span>
-      <a id="openWebuiBtn" class="btn" href="/webui/open" target="_blank" rel="noopener">打开 WebUI</a>
-      <button id="closeWebuiBtn" class="btn ghost">关闭 WebUI</button>
+      <label class="switch-inline" title="打开/关闭 WebUI">
+        <input id="webuiToggle" type="checkbox">
+        <span class="switch-ui"></span>
+        <span class="switch-label">WebUI</span>
+      </label>
+      <a id="openWebuiBtn" class="icon-btn" href="/webui/open" target="_blank" rel="noopener" title="打开 WebUI 页面" aria-label="打开 WebUI 页面">↗</a>
       <button id="logoutBtn" class="btn ghost">退出登录</button>
     </div>
   </header>
@@ -112,11 +116,9 @@
           <input id="webuiIdle" type="number" min="1" max="1440" required>
           <small>WebUI 默认不打开；打开后超过该时间无访问会自动关闭，需要重新从控制台打开。</small>
         </label>
-        <label>WebUI 访问
-          <div class="inline">
-            <button type="button" id="settingsOpenWebui" class="btn">打开 WebUI</button>
-            <button type="button" id="settingsCloseWebui" class="btn">关闭 WebUI</button>
-          </div>
+        <label class="switch-row">
+          <input id="settingsWebuiToggle" type="checkbox">
+          <span>打开 WebUI</span>
           <small>WebUI 默认不打开；也可以在这里手动打开/关闭，空闲超时会自动关闭。</small>
         </label>
         <div class="form-actions">
