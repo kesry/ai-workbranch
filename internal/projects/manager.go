@@ -230,6 +230,17 @@ func (m *Manager) Installed(id string) (string, bool) {
 	return p.installed.Version, true
 }
 
+// Running 返回项目进程是否正在运行。
+func (m *Manager) Running(id string) bool {
+	p, ok := m.projects[id]
+	if !ok {
+		return false
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.running
+}
+
 // DataDir 返回项目数据目录（备份用）。
 func (m *Manager) DataDir(id string) string {
 	return m.dataDirFor(id)

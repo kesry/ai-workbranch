@@ -320,8 +320,8 @@
         webui_basic_password: $('psWebuiBasicPassword').value,
         marvis_qimei36: settingsProject === 'marvis-proxy' ? $('psMarvisQimei').value.trim() : undefined
       })
-    }).then(function () {
-      toast('项目设置已保存');
+    }).then(function (data) {
+      toast(data && data.qimei_restarting ? '已保存，marvis 正在重启' : '项目设置已保存');
       $('projectSettingsModal').classList.add('hidden');
       loadState();
     }).catch(function (err) {

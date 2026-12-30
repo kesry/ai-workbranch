@@ -541,14 +541,20 @@ func (s *Server) handlePutProjectSettings(w http.ResponseWriter, r *http.Request
 	}
 	qimeiChanged := false
 	if id == "marvis-proxy" && req.MarvisQimei36 != nil {
-		if err := s.pm.SetMarvisQimei(id, *req.MarvisQimei36); err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
-			return
+		oldQimei, _ := s.pm.GetMarvisQimei(id)
+		newQimei := strings.TrimSpace(*req.MarvisQimei36)
+		if newQimei != oldQimei {
+			if err := s.pm.SetMarvisQimei(id, newQimei); err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+				return
+			}
+			qimeiChanged = true
 		}
-		qimeiChanged = true
 	}
+	qimeiRestarting := false
 	if qimeiChanged {
-		if _, installed := s.pm.Installed(id); installed {
+		if _, installed := s.pm.Installed(id); installed && s.pm.Running(id) {
+			qimeiRestarting = true
 			go func() {
 				_ = s.pm.Restart(id)
 			}()
@@ -563,6 +569,7 @@ func (s *Server) handlePutProjectSettings(w http.ResponseWriter, r *http.Request
 		"webui_basic_user":         ov.WebUIBasicUser,
 		"webui_basic_password_set": ov.WebUIBasicPassword != "",
 		"marvis_qimei36":           qimei,
+		"qimei_restarting":         qimeiRestarting,
 		"default_repo":             def.Repo,
 		"default_start_command":    projects.DefaultStartCommand(def),
 	})
