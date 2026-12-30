@@ -30,6 +30,12 @@
     return d.toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai', hour12: false });
   }
 
+  function webuiURL() {
+    var host = location.hostname;
+    if (host.indexOf(':') >= 0 && host.charAt(0) !== '[') host = '[' + host + ']';
+    return location.protocol + '//' + host + ':48988/';
+  }
+
   function toast(msg, isError) {
     var el = $('toast');
     el.textContent = msg;
@@ -93,6 +99,7 @@
     if (!state) return;
     $('versionLine').textContent = '网关 ' + (state.version || 'dev') + ' · ' + (state.timezone || 'Asia/Shanghai');
     $('backupDir').textContent = state.backups_dir || state.data_dir + '/backups';
+    $('openWebuiBtn').href = webuiURL();
     renderProjects();
     renderBackups();
     if (!settingsLoaded) {
@@ -123,11 +130,13 @@
       var pillClass = status;
       var label = statusLabels[status] || status;
       if (status === 'running' && !p.healthy) label = '运行中（未就绪）';
+      var isCurrent = state.settings && state.settings.webui_project === p.id;
       var parts = [];
       parts.push('<div class="card">');
       parts.push('<div class="card-head"><div><div class="card-title">' + esc(p.name) + '</div>' +
         '<div class="card-repo"><a href="' + esc(p.repo_url) + '" target="_blank" rel="noopener">' + esc(p.repo) + '</a>' +
-        (p.custom_repo ? ' <span class="badge">自定义仓库</span>' : '') + '</div></div>' +
+        (p.custom_repo ? ' <span class="badge">自定义仓库</span>' : '') +
+        (isCurrent ? ' <span class="badge">当前 WebUI</span>' : '') + '</div></div>' +
         '<span class="pill ' + esc(pillClass) + '">' + esc(label) + '</span></div>');
       parts.push('<div class="card-desc">' + esc(p.description) + '</div>');
       parts.push('<div class="meta-row"><span class="path">' + esc(p.subpath) + '/</span>' +
@@ -160,7 +169,11 @@
         parts.push('<button class="btn primary" data-action="install" data-id="' + esc(p.id) + '">安装</button>');
         parts.push('<button class="btn" data-action="settings" data-id="' + esc(p.id) + '">设置</button>');
       } else {
-        parts.push('<a class="btn" href="' + esc(p.open_url) + '" target="_blank" rel="noopener">打开</a>');
+        if (isCurrent) {
+          parts.push('<a class="btn" href="' + esc(webuiURL()) + '" target="_blank" rel="noopener">打开 WebUI</a>');
+        } else {
+          parts.push('<button class="btn" data-action="webui" data-id="' + esc(p.id) + '">设为当前 WebUI</button>');
+        }
         if (p.update_available) {
           parts.push('<button class="btn primary" data-action="update" data-id="' + esc(p.id) + '">更新到 ' + esc(p.latest_version) + '</button>');
         }
@@ -206,6 +219,12 @@
     $('backupTime').value = s.backup_time || '03:00';
     $('backupRetention').value = s.backup_retention_days || 7;
     $('checkInterval').value = s.update_check_interval_hours || 6;
+    $('webuiEnabled').checked = s.webui_enabled !== false;
+    var sel = $('webuiProject');
+    var current = s.webui_project || '';
+    sel.innerHTML = (state.projects || []).map(function (p) {
+      return '<option value="' + esc(p.id) + '"' + (p.id === current ? ' selected' : '') + '>' + esc(p.name) + '</option>';
+    }).join('');
   }
 
   function projectAction(id, action) {
@@ -217,6 +236,12 @@
     }
     if (action === 'settings') {
       openProjectSettings(id);
+      return;
+    }
+    if (action === 'webui') {
+      api('/api/webui/active', { method: 'POST', body: JSON.stringify({ project: id }) })
+        .then(function () { toast('已设为当前 WebUI 项目'); loadState(); })
+        .catch(function (err) { toast(err.message, true); });
       return;
     }
     api('/api/projects/' + encodeURIComponent(id) + '/' + action, { method: 'POST', body: '{}' })
@@ -260,6 +285,7 @@
         $('psStart').value = data.start_command || '';
         $('psStart').placeholder = data.default_start_command || '留空使用默认命令';
         $('psStartHint').textContent = '可用环境变量：$APP_DIR、$PROJECT_DIR、$DATA_DIR、$PORT、$HOST。';
+        $('psWebuiEnabled').checked = data.webui_enabled !== false;
       })
       .catch(function (err) {
         $('psMsg').textContent = err.message;
@@ -273,7 +299,8 @@
       method: 'PUT',
       body: JSON.stringify({
         repo: $('psRepo').value.trim(),
-        start_command: $('psStart').value
+        start_command: $('psStart').value,
+        webui_enabled: $('psWebuiEnabled').checked
       })
     }).then(function () {
       toast('项目设置已保存');
@@ -299,8 +326,15 @@
   function safeNext() {
     var params = new URLSearchParams(location.search);
     var next = params.get('next');
-    if (!next || next.charAt(0) !== '/' || next.charAt(1) === '/' || next.indexOf('/api') === 0) return '/';
-    return next;
+    if (!next) return '/';
+    if (next.charAt(0) === '/' && next.charAt(1) !== '/' && next.indexOf('/api') !== 0) return next;
+    try {
+      var u = new URL(next, location.href);
+      if (u.hostname === location.hostname && (u.protocol === 'http:' || u.protocol === 'https:')) {
+        return u.href;
+      }
+    } catch (e) { /* ignore */ }
+    return '/';
   }
 
   function bind() {
@@ -385,7 +419,9 @@
         auto_update: $('autoUpdate').checked,
         backup_time: $('backupTime').value,
         backup_retention_days: parseInt($('backupRetention').value, 10),
-        update_check_interval_hours: parseInt($('checkInterval').value, 10)
+        update_check_interval_hours: parseInt($('checkInterval').value, 10),
+        webui_enabled: $('webuiEnabled').checked,
+        webui_project: $('webuiProject').value
       };
       api('/api/settings', { method: 'PUT', body: JSON.stringify(payload) })
         .then(function (saved) {

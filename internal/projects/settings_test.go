@@ -42,13 +42,14 @@ func TestOverridePersistenceAndState(t *testing.T) {
 		t.Fatal(err)
 	}
 	ov, err := m.SetOverride("workbuddy2api-hub", Override{
-		Repo:         "https://github.com/fork/workbuddy2api-hub",
-		StartCommand: "echo custom",
+		Repo:          "https://github.com/fork/workbuddy2api-hub",
+		StartCommand:  "echo custom",
+		WebUIDisabled: true,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ov.Repo != "fork/workbuddy2api-hub" || ov.StartCommand != "echo custom" {
+	if ov.Repo != "fork/workbuddy2api-hub" || ov.StartCommand != "echo custom" || !ov.WebUIDisabled {
 		t.Fatalf("设置未归一化: %+v", ov)
 	}
 
@@ -60,7 +61,7 @@ func TestOverridePersistenceAndState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Repo != "fork/workbuddy2api-hub" || got.StartCommand != "echo custom" {
+	if got.Repo != "fork/workbuddy2api-hub" || got.StartCommand != "echo custom" || !got.WebUIDisabled {
 		t.Fatalf("重启后设置丢失: %+v", got)
 	}
 	var st State
@@ -69,7 +70,7 @@ func TestOverridePersistenceAndState(t *testing.T) {
 			st = s
 		}
 	}
-	if st.Repo != "fork/workbuddy2api-hub" || !st.CustomRepo || !st.CustomStart {
+	if st.Repo != "fork/workbuddy2api-hub" || !st.CustomRepo || !st.CustomStart || st.WebUIEnabled {
 		t.Fatalf("状态未反映自定义设置: %+v", st)
 	}
 	if st.DefaultRepo != "niyouqianma/workbuddy2api-hub" {

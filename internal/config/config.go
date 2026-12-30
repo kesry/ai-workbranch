@@ -25,6 +25,10 @@ type Config struct {
 	BackupRetentionDays int `json:"backup_retention_days"`
 	// UpdateCheckIntervalHours 为检查项目更新的间隔小时数。
 	UpdateCheckIntervalHours int `json:"update_check_interval_hours"`
+	// WebUIEnabled 控制是否允许通过 WebUI 端口访问当前项目 WebUI。
+	WebUIEnabled bool `json:"webui_enabled"`
+	// WebUIProject 是 WebUI 端口当前展示的项目 ID。
+	WebUIProject string `json:"webui_project"`
 }
 
 // Default 返回默认设置：代理前缀留空、自动更新关闭。
@@ -35,6 +39,8 @@ func Default() Config {
 		BackupTime:               "03:00",
 		BackupRetentionDays:      7,
 		UpdateCheckIntervalHours: 6,
+		WebUIEnabled:             true,
+		WebUIProject:             "workbuddy2api-hub",
 	}
 }
 
@@ -43,6 +49,7 @@ var timePattern = regexp.MustCompile(`^([01]\d|2[0-3]):[0-5]\d$`)
 // Normalize 修正非法或越界的设置，保证持久化与运行时一致。
 func (c *Config) Normalize() {
 	c.GitHubProxyPrefix = strings.TrimSpace(c.GitHubProxyPrefix)
+	c.WebUIProject = strings.TrimSpace(c.WebUIProject)
 	if c.GitHubProxyPrefix != "" {
 		if !strings.Contains(c.GitHubProxyPrefix, "://") {
 			c.GitHubProxyPrefix = "https://" + c.GitHubProxyPrefix

@@ -31,6 +31,7 @@
     </div>
     <div class="top-actions">
       <span id="clock" class="clock"></span>
+      <a id="openWebuiBtn" class="btn" target="_blank" rel="noopener">打开 WebUI</a>
       <button id="logoutBtn" class="btn ghost">退出登录</button>
     </div>
   </header>
@@ -88,6 +89,15 @@
         <label>检查更新间隔（小时）
           <input id="checkInterval" type="number" min="1" max="168" required>
         </label>
+        <label class="switch-row">
+          <input id="webuiEnabled" type="checkbox">
+          <span>允许 WebUI 访问</span>
+          <small>关闭后 48988 端口不可访问任何项目 WebUI。</small>
+        </label>
+        <label>当前 WebUI 项目
+          <select id="webuiProject"></select>
+          <small>WebUI 端口（48988）根路径展示的项目；API 仍按 /workbuddy/v1、/marvis/v1 子路径访问。</small>
+        </label>
         <div class="form-actions">
           <button type="submit" class="btn primary">保存设置</button>
           <span id="settingsMsg" class="hint"></span>
@@ -121,6 +131,11 @@
       <label>启动命令（留空使用默认命令）
         <textarea id="psStart" rows="3" placeholder="留空使用默认命令"></textarea>
         <small id="psStartHint"></small>
+      </label>
+      <label class="switch-row">
+        <input id="psWebuiEnabled" type="checkbox">
+        <span>允许 WebUI 访问</span>
+        <small>关闭后该项目不能作为当前 WebUI 通过 48988 访问。</small>
       </label>
       <div class="form-actions">
         <button type="submit" class="btn primary">保存</button>

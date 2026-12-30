@@ -43,6 +43,7 @@ type Server struct {
 	dataDir  string
 	mux      *http.ServeMux
 	proxies  []*projectProxy
+	webui    *webUIProxy
 }
 
 // New 创建控制台服务。
@@ -64,6 +65,7 @@ func New(store *config.Store, pm *projects.Manager, bm *backup.Manager, password
 	for _, def := range projects.Definitions() {
 		s.proxies = append(s.proxies, newProjectProxy(def.Subpath, def.Port, s.isAuthed))
 	}
+	s.webui = newWebUIProxy(s)
 	s.routes()
 	return s, nil
 }
@@ -114,17 +116,29 @@ func ResolvePassword(dataDir string) (string, error) {
 	return p, nil
 }
 
-// Handler 返回控制台 + 项目代理合并后的 handler。
-func (s *Server) Handler() http.Handler {
+// ManagementHandler 处理管理端口：控制台页面、控制台 API，以及 /workbuddy/v1、/marvis/v1 API。
+func (s *Server) ManagementHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		for _, p := range s.proxies {
-			if r.URL.Path == p.prefix || strings.HasPrefix(r.URL.Path, p.prefix+"/") {
+			if p.isAPIPath(r.URL.Path) {
 				p.ServeHTTP(w, r)
+				return
+			}
+		}
+		for _, p := range s.proxies {
+			if r.URL.Path == p.prefix || strings.HasPrefix(r.URL.Path, p.prefix+"/") {
+				writeSimplePage(w, http.StatusNotFound, "WebUI 入口已调整",
+					"项目 WebUI 不再挂载在管理端口子路径下，请访问 WebUI 端口（48988），并在控制台选择当前 WebUI 项目。")
 				return
 			}
 		}
 		s.mux.ServeHTTP(w, r)
 	})
+}
+
+// WebUIHandler 处理 WebUI 端口：根路径反代到当前选中的项目。
+func (s *Server) WebUIHandler() http.Handler {
+	return s.webui
 }
 
 func (s *Server) routes() {
@@ -154,6 +168,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/state", s.requireAuth(s.handleState))
 	s.mux.HandleFunc("GET /api/settings", s.requireAuth(s.handleGetSettings))
 	s.mux.HandleFunc("PUT /api/settings", s.requireAuth(s.handlePutSettings))
+	s.mux.HandleFunc("POST /api/webui/active", s.requireAuth(s.handleSetWebUIProject))
 	s.mux.HandleFunc("POST /api/check-updates", s.requireAuth(s.handleCheckUpdates))
 	s.mux.HandleFunc("POST /api/projects/{id}/{action}", s.requireAuth(s.handleProjectAction))
 	s.mux.HandleFunc("GET /api/projects/{id}/logs", s.requireAuth(s.handleLogs))
@@ -281,6 +296,12 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "请求格式错误"})
 		return
 	}
+	if cfg.WebUIProject != "" {
+		if _, ok := projects.DefinitionByID(cfg.WebUIProject); !ok {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "未知的 WebUI 项目"})
+			return
+		}
+	}
 	if err := s.store.Set(cfg); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 		return
@@ -292,6 +313,27 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 			defer cancel()
 			_ = s.pm.CheckUpdates(ctx)
 		}()
+	}
+	writeJSON(w, http.StatusOK, s.store.Get())
+}
+
+func (s *Server) handleSetWebUIProject(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Project string `json:"project"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "请求格式错误"})
+		return
+	}
+	if _, ok := projects.DefinitionByID(req.Project); !ok {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "未知的项目"})
+		return
+	}
+	cfg := s.store.Get()
+	cfg.WebUIProject = req.Project
+	if err := s.store.Set(cfg); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+		return
 	}
 	writeJSON(w, http.StatusOK, s.store.Get())
 }
@@ -380,6 +422,7 @@ func (s *Server) handleGetProjectSettings(w http.ResponseWriter, r *http.Request
 	writeJSON(w, http.StatusOK, map[string]any{
 		"repo":                  ov.Repo,
 		"start_command":         ov.StartCommand,
+		"webui_enabled":         !ov.WebUIDisabled,
 		"default_repo":          def.Repo,
 		"default_start_command": projects.DefaultStartCommand(def),
 	})
@@ -395,12 +438,22 @@ func (s *Server) handlePutProjectSettings(w http.ResponseWriter, r *http.Request
 	var req struct {
 		Repo         string `json:"repo"`
 		StartCommand string `json:"start_command"`
+		WebUIEnabled *bool  `json:"webui_enabled"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "请求格式错误"})
 		return
 	}
-	ov, err := s.pm.SetOverride(id, projects.Override{Repo: req.Repo, StartCommand: req.StartCommand})
+	existing, _ := s.pm.GetOverride(id)
+	disabled := existing.WebUIDisabled
+	if req.WebUIEnabled != nil {
+		disabled = !*req.WebUIEnabled
+	}
+	ov, err := s.pm.SetOverride(id, projects.Override{
+		Repo:          req.Repo,
+		StartCommand:  req.StartCommand,
+		WebUIDisabled: disabled,
+	})
 	if err != nil {
 		status := http.StatusBadRequest
 		if errors.Is(err, projects.ErrNotFound) {
@@ -412,6 +465,7 @@ func (s *Server) handlePutProjectSettings(w http.ResponseWriter, r *http.Request
 	writeJSON(w, http.StatusOK, map[string]any{
 		"repo":                  ov.Repo,
 		"start_command":         ov.StartCommand,
+		"webui_enabled":         !ov.WebUIDisabled,
 		"default_repo":          def.Repo,
 		"default_start_command": projects.DefaultStartCommand(def),
 	})

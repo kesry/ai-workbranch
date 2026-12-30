@@ -50,6 +50,7 @@ type State struct {
 	StartCommand    string `json:"start_command,omitempty"`
 	DefaultStart    string `json:"default_start_command"`
 	CustomStart     bool   `json:"custom_start"`
+	WebUIEnabled    bool   `json:"webui_enabled"`
 	Subpath         string `json:"subpath"`
 	Port            int    `json:"port"`
 	Description     string `json:"description"`
@@ -73,23 +74,24 @@ type project struct {
 	def        Definition
 	projectDir string
 
-	mu           sync.Mutex
-	installed    *InstalledInfo
-	latest       *releases.Release
-	lastChecked  time.Time
-	checkErr     string
-	busy         string
-	progress     string
-	lastError    string
-	cmd          *exec.Cmd
-	logFile      *os.File
-	done         chan struct{}
-	gen          int
-	running      bool
-	stopping     bool
-	restarts     int
-	repoOverride string
-	startCommand string
+	mu            sync.Mutex
+	installed     *InstalledInfo
+	latest        *releases.Release
+	lastChecked   time.Time
+	checkErr      string
+	busy          string
+	progress      string
+	lastError     string
+	cmd           *exec.Cmd
+	logFile       *os.File
+	done          chan struct{}
+	gen           int
+	running       bool
+	stopping      bool
+	restarts      int
+	repoOverride  string
+	startCommand  string
+	webuiDisabled bool
 }
 
 // Manager 管理所有项目。
@@ -263,6 +265,7 @@ func (m *Manager) List() []State {
 			StartCommand: p.startCommand,
 			DefaultStart: DefaultStartCommand(p.def),
 			CustomStart:  p.startCommand != "",
+			WebUIEnabled: !p.webuiDisabled,
 			Subpath:      p.def.Subpath,
 			Port:         p.def.Port,
 			Description:  p.def.Description,

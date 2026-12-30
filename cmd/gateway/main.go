@@ -37,6 +37,7 @@ func main() {
 
 	dataDir := envOr("GATEWAY_DATA_DIR", "/data")
 	listen := envOr("GATEWAY_LISTEN", "127.0.0.1:8080")
+	webuiListen := envOr("GATEWAY_WEBUI_LISTEN", "127.0.0.1:8081")
 	if v := os.Getenv("GATEWAY_VERSION"); v != "" {
 		version = v
 	}
@@ -83,21 +84,34 @@ func main() {
 		}
 	}()
 
-	httpServer := &http.Server{
+	managementServer := &http.Server{
 		Addr:              listen,
-		Handler:           srv.Handler(),
+		Handler:           srv.ManagementHandler(),
+		ReadHeaderTimeout: 15 * time.Second,
+	}
+	webuiServer := &http.Server{
+		Addr:              webuiListen,
+		Handler:           srv.WebUIHandler(),
 		ReadHeaderTimeout: 15 * time.Second,
 	}
 	go func() {
 		<-ctx.Done()
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		_ = httpServer.Shutdown(shutdownCtx)
+		_ = managementServer.Shutdown(shutdownCtx)
+		_ = webuiServer.Shutdown(shutdownCtx)
 	}()
 
-	log.Printf("AI 网关已启动：监听 %s，数据目录 %s，版本 %s", listen, dataDir, version)
-	if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-		log.Printf("HTTP 服务退出: %v", err)
+	log.Printf("AI 网关已启动：管理/API %s，WebUI %s，数据目录 %s，版本 %s", listen, webuiListen, dataDir, version)
+	errCh := make(chan error, 2)
+	go func() { errCh <- managementServer.ListenAndServe() }()
+	go func() { errCh <- webuiServer.ListenAndServe() }()
+	for i := 0; i < 2; i++ {
+		err := <-errCh
+		if err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Printf("HTTP 服务退出: %v", err)
+			stop()
+		}
 	}
 	// ListenAndServe 返回后再停项目进程，避免主进程提前退出留下孤儿进程。
 	pm.Shutdown()

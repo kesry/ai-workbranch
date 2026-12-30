@@ -5,6 +5,7 @@ services:
     restart: unless-stopped
     ports:
       - "48987:48987"
+      - "48988:48988"
     environment:
       TZ: Asia/Shanghai
       # 控制台登录密码。留空则首次启动随机生成，保存在 /data/admin-password 并打印在日志中。

@@ -12,8 +12,9 @@ import (
 // Override 是用户在控制台里对单个项目的自定义设置。
 // Repo 为空表示使用内置上游仓库；StartCommand 为空表示使用内置启动命令。
 type Override struct {
-	Repo         string `json:"repo,omitempty"`
-	StartCommand string `json:"start_command,omitempty"`
+	Repo          string `json:"repo,omitempty"`
+	StartCommand  string `json:"start_command,omitempty"`
+	WebUIDisabled bool   `json:"webui_disabled,omitempty"`
 }
 
 // NormalizeRepo 接受 owner/repo 或 https://github.com/owner/repo，返回 owner/repo。
@@ -74,6 +75,7 @@ func (m *Manager) loadOverrides() error {
 		m.overrides[id] = ov
 		p.repoOverride = ov.Repo
 		p.startCommand = ov.StartCommand
+		p.webuiDisabled = ov.WebUIDisabled
 	}
 	return nil
 }
@@ -115,11 +117,11 @@ func (m *Manager) SetOverride(id string, ov Override) (Override, error) {
 	if len(start) > 4096 {
 		return Override{}, errors.New("启动命令过长")
 	}
-	ov = Override{Repo: repo, StartCommand: start}
+	ov = Override{Repo: repo, StartCommand: start, WebUIDisabled: ov.WebUIDisabled}
 
 	m.overrideMu.Lock()
 	old, hadOld := m.overrides[id]
-	if repo == "" && start == "" {
+	if repo == "" && start == "" && !ov.WebUIDisabled {
 		delete(m.overrides, id)
 	} else {
 		m.overrides[id] = ov
@@ -143,6 +145,7 @@ func (m *Manager) SetOverride(id string, ov Override) (Override, error) {
 	}
 	p.repoOverride = repo
 	p.startCommand = start
+	p.webuiDisabled = ov.WebUIDisabled
 	p.mu.Unlock()
 	return ov, nil
 }

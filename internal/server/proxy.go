@@ -73,6 +73,11 @@ func (p *projectProxy) isBypass(path string) bool {
 	return false
 }
 
+// isAPIPath 判断是否属于项目 API 子路径（/workbuddy/v1、/marvis/v1）。
+func (p *projectProxy) isAPIPath(path string) bool {
+	return path == p.prefix+"/v1" || strings.HasPrefix(path, p.prefix+"/v1/")
+}
+
 func (p *projectProxy) rewrite(pr *httputil.ProxyRequest) {
 	pr.SetURL(p.target)
 	path := pr.In.URL.Path

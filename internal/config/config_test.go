@@ -14,6 +14,9 @@ func TestDefaultAndNormalize(t *testing.T) {
 	if c.AutoUpdate {
 		t.Fatal("默认自动更新应关闭")
 	}
+	if !c.WebUIEnabled || c.WebUIProject == "" {
+		t.Fatalf("默认 WebUI 设置不正确: %+v", c)
+	}
 	c.GitHubProxyPrefix = "gh-proxy.com"
 	c.BackupTime = "99:99"
 	c.BackupRetentionDays = 0

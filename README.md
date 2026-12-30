@@ -13,7 +13,9 @@
 
 - **控制台安装 / 更新 / 移除项目**：从 GitHub Release 下载发布包，校验 SHA256，解压到持久化目录并启动进程。
 - **自定义仓库与启动**：每个项目可单独修改 GitHub 仓库地址（例如换成 fork/镜像仓库）和启动命令，默认使用内置上游仓库与内置启动命令。
-- **子路径路由**：Nginx 把 `48987` 入口流量路由到 Go 小网关；Go 小网关内部绑定控制台和两个项目，负责登录校验、子路径改写和反向代理。
+- **双端口路由**：`48987` 是管理/API 端口，`48988` 是当前项目 WebUI 端口；Nginx 做入口路由，Go 小网关负责绑定项目、登录校验和代理。
+- **API 子路径**：`/workbuddy/v1/`、`/marvis/v1/` 始终可用，两个项目的 API 可以同时调用，不受当前 WebUI 选择影响。
+- **WebUI 切换**：控制台设置当前 WebUI 项目；项目 WebUI 在 `48988` 根路径运行，编译型前端不需要子路径改写。
 - **统一登录**：控制台和两个项目的网页统一使用控制台密码登录（Cookie 会话，**不是 HTTP Basic**）。项目自己的 API 仍使用项目自带的 API Key，`/workbuddy/v1/` 与 `/marvis/v1/` 不要求控制台登录。
 - **时区**：固定 `Asia/Shanghai`（容器、进程、备份时间均按该时区）。
 - **GitHub 代理前缀**：设置项，默认留空（直连 GitHub）；提供“填入 gh-proxy.com”快捷按钮。用于查询 Release 与下载发布包。
@@ -36,6 +38,7 @@ services:
     restart: unless-stopped
     ports:
       - "48987:48987"
+      - "48988:48988"
     environment:
       TZ: Asia/Shanghai
       ADMIN_PASSWORD: "改成你自己的密码"
@@ -46,13 +49,14 @@ EOF
 docker compose up -d
 ```
 
-打开 `http://<主机>:48987/`，用 `ADMIN_PASSWORD` 登录。
+打开 `http://<主机>:48987/` 登录控制台；WebUI 入口是 `http://<主机>:48988/`。
 
 ### Docker Run
 
 ```bash
 docker run -d --name ai-workbranch \
   -p 48987:48987 \
+  -p 48988:48988 \
   -e TZ=Asia/Shanghai \
   -e ADMIN_PASSWORD=改成你自己的密码 \
   -v ./data:/data \
@@ -73,25 +77,38 @@ docker logs ai-workbranch | grep 控制台登录密码
 
 ## 访问入口
 
-外部只暴露 `48987` 一个端口，容器内 Nginx 做入口路由：
+外部暴露两个端口，容器内 Nginx 做入口路由：
 
 ```text
-/                  -> Go 小网关（127.0.0.1:8080）-> 控制台
-/workbuddy/        -> Go 小网关（127.0.0.1:8080）-> workbuddy2api-hub（127.0.0.1:8788）
-/marvis/           -> Go 小网关（127.0.0.1:8080）-> marvis-proxy（127.0.0.1:8088）
+48987 管理/API 端口
+  /                    -> 控制台
+  /workbuddy/v1/*     -> workbuddy2api-hub（127.0.0.1:8788）
+  /marvis/v1/*        -> marvis-proxy（127.0.0.1:8088）
+
+48988 WebUI 端口
+  /                    -> 当前选中的项目 WebUI（根路径 /）
+                          workbuddy2api-hub（127.0.0.1:8788）
+                          或 marvis-proxy（127.0.0.1:8088）
 ```
 
-`8080` 和两个项目的内部端口都只在容器内监听，不对外发布；项目网页和 API 都通过 `48987` 访问。
+`8080`、`8081` 和两个项目的内部端口都只在容器内监听，不对外发布。
 
 | 地址 | 说明 |
 | --- | --- |
-| `/` | 控制台（项目、备份、设置） |
-| `/workbuddy/` | workbuddy2api-hub 控制台 |
-| `/marvis/` | marvis-proxy 控制台 |
-| `/workbuddy/v1/...` | workbuddy2api-hub API（使用项目 API Key） |
-| `/marvis/v1/...` | marvis-proxy API（使用项目 API Key） |
+| `:48987/` | 控制台（项目、备份、设置） |
+| `:48987/workbuddy/v1/...` | workbuddy2api-hub API（使用项目 API Key） |
+| `:48987/marvis/v1/...` | marvis-proxy API（使用项目 API Key） |
+| `:48988/` | 当前 WebUI 项目的网页，根路径运行 |
 
-项目网页受控制台登录保护；API 路径直接透传，由项目自己校验 API Key。
+项目 WebUI 受控制台登录保护；API 路径直接透传，由项目自己校验 API Key。项目 WebUI 不再挂载在 `/workbuddy/`、`/marvis/` 子路径下，访问这些路径会返回提示页。
+
+控制台设置里可以：
+
+- 开启/关闭 WebUI 访问；
+- 选择当前 WebUI 项目；
+- 在单个项目的设置里关闭该项目的 WebUI 访问。
+
+WebUI 端口在未登录时会跳转到 `:48987/login`，登录后跳回；因为同 host，会话 cookie 可以共用。
 
 ## 数据目录
 
@@ -138,6 +155,8 @@ docker logs ai-workbranch | grep 控制台登录密码
 | 每日备份时间 | `03:00` | `Asia/Shanghai` 时区。 |
 | 备份保留天数 | `7` | 超过天数的 `.bak.zip` 会自动清理。 |
 | 检查更新间隔 | `6` 小时 | 定时检查 GitHub 最新版本。 |
+| 允许 WebUI 访问 | 开启 | 关闭后 `48988` 端口不可访问任何项目 WebUI。 |
+| 当前 WebUI 项目 | workbuddy2api-hub | `48988` 根路径展示的项目，可在控制台切换。 |
 
 ## 自定义仓库与启动命令
 
@@ -147,6 +166,7 @@ docker logs ai-workbranch | grep 控制台登录密码
 - **启动命令**：留空使用内置命令；填写后会在项目代码目录里用 `sh -c` 执行。可用环境变量包括 `APP_DIR`、`PROJECT_DIR`、`DATA_DIR`、`PORT`、`HOST`、`TZ`，以及项目专用变量：
   - workbuddy2api-hub：`ACCOUNTS_DIR`、`WB_PROXY_USAGE_DIR`、`WB_DOCKER_UPGRADE`
   - marvis-proxy：`MARVIS_HOST`、`MARVIS_PORT`、`MARVIS_DATA_DIR`、`MARVIS_CONFIG`、`MARVIS_SHIM_DIR`
+- **WebUI 访问**：关闭后该项目不能作为当前 WebUI 通过 `48988` 访问，API 不受影响。
 
 修改仓库地址后不会自动重装，点“更新”或重新安装即可从新仓库拉取；修改启动命令后重启项目生效。自定义设置保存在 `/data/project-overrides.json`，换网关镜像不会丢。
 
@@ -187,7 +207,7 @@ go build ./cmd/gateway
 go run ./cmd/gateway
 ```
 
-默认 Go 小网关监听 `127.0.0.1:8080`；完整部署时由容器内 Nginx 在 `48987` 端口把流量路由到它。
+默认 Go 管理网关监听 `127.0.0.1:8080`、WebUI 网关监听 `127.0.0.1:8081`；完整部署时由容器内 Nginx 在 `48987`、`48988` 端口把流量路由到它们。
 
 ## 环境变量
 
@@ -196,12 +216,13 @@ go run ./cmd/gateway
 | `TZ` | `Asia/Shanghai` | 时区。 |
 | `ADMIN_PASSWORD` | 空 | 控制台登录密码；留空则自动生成并保存在 `/data/admin-password`。 |
 | `GATEWAY_DATA_DIR` | `/data` | 数据目录。 |
-| `GATEWAY_LISTEN` | `127.0.0.1:8080` | Go 小网关内部监听地址，承载控制台和两个项目子路径。 |
+| `GATEWAY_LISTEN` | `127.0.0.1:8080` | Go 小网关内部监听地址，承载控制台与 API 子路径。 |
+| `GATEWAY_WEBUI_LISTEN` | `127.0.0.1:8081` | Go WebUI 网关内部监听地址，根路径反代当前项目。 |
 | `GITHUB_TOKEN` | 空 | 可选，提高 GitHub API 速率限制。 |
 
 ## 说明
 
-- 两个项目均从 GitHub Release 的官方发布包安装，网关不修改项目源码（除运行期注入的子路径适配脚本）。
+- 两个项目均从 GitHub Release 的官方发布包安装，网关不修改项目源码；项目 WebUI 在 `48988` 根路径运行，不做子路径改写。
 - 控制台密码只用于网页登录，不会作为项目的 API Key 使用；项目的 API Key 请在各自控制台里创建。
 - 网关需要能访问 GitHub（或你设置的 GitHub 代理前缀）。
 - 网关只负责安装/更新/移除、进程管理和路由；项目内部文件与配置不改写，只通过项目支持的参数/环境变量指定数据目录和配置文件位置。
