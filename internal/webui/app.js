@@ -200,12 +200,10 @@
     if (!state) return;
     $('versionLine').textContent = '网关 ' + (state.version || 'dev') + ' · ' + (state.timezone || 'Asia/Shanghai');
     $('backupDir').textContent = state.backups_dir || state.data_dir + '/backups';
-    $('openWebuiBtn').href = '/webui/open';
     var webuiOpen = !!(state.settings && state.settings.webui_enabled);
     $('webuiStatus').textContent = webuiOpen ? '已打开' : '已关闭';
     $('webuiToggle').checked = webuiOpen;
     $('settingsWebuiToggle').checked = webuiOpen;
-    $('openWebuiBtn').classList.toggle('hidden', !webuiOpen);
     renderProjects();
     renderBackups();
     if (!settingsLoaded) {
@@ -275,11 +273,11 @@
         parts.push('<button class="btn primary" data-action="install" data-id="' + esc(p.id) + '">安装</button>');
         parts.push('<button class="btn" data-action="settings" data-id="' + esc(p.id) + '">设置</button>');
       } else {
-        parts.push('<label class="radio-inline" title="设为当前 WebUI">' +
+        parts.push('<label class="radio-inline" title="设为当前 UI">' +
           '<input type="radio" name="webuiProject" value="' + esc(p.id) + '"' + (isCurrent ? ' checked' : '') + '>' +
-          '<span>当前 WebUI</span></label>');
+          '<span>UI</span></label>');
         if (isCurrent) {
-          parts.push('<a class="btn" href="/webui/open" target="_blank" rel="noopener">打开 WebUI</a>');
+          parts.push('<a class="btn" href="/webui/open" target="_blank" rel="noopener">访问UI</a>');
         }
         if (p.update_available) {
           parts.push('<button class="btn primary" data-action="update" data-id="' + esc(p.id) + '">更新到 ' + esc(p.latest_version) + '</button>');
@@ -345,7 +343,7 @@
     }
     if (action === 'webui') {
       api('/api/webui/active', { method: 'POST', body: JSON.stringify({ project: id }) })
-        .then(function () { toast('已设为当前 WebUI 项目'); loadState(); })
+        .then(function () { toast('已设为当前 UI 项目'); loadState(); })
         .catch(function (err) { toast(err.message, true); });
       return;
     }
@@ -510,9 +508,8 @@
       $('webuiToggle').checked = open;
       $('settingsWebuiToggle').checked = open;
       $('webuiStatus').textContent = open ? '已打开' : '已关闭';
-      $('openWebuiBtn').classList.toggle('hidden', !open);
       api(open ? '/api/webui/open' : '/api/webui/close', { method: 'POST', body: '{}' })
-        .then(function () { toast(open ? 'WebUI 已打开' : 'WebUI 已关闭'); loadState(); })
+        .then(function () { toast(open ? 'UI 已打开' : 'UI 已关闭'); loadState(); })
         .catch(function (err) { toast(err.message, true); loadState(); });
     }
     $('webuiToggle').addEventListener('change', function () { setWebUI(this.checked); });
@@ -543,7 +540,7 @@
       var input = ev.target.closest('input[type=radio][name=webuiProject]');
       if (!input) return;
       api('/api/webui/active', { method: 'POST', body: JSON.stringify({ project: input.value }) })
-        .then(function () { toast('已设为当前 WebUI 项目'); loadState(); })
+        .then(function () { toast('已设为当前 UI 项目'); loadState(); })
         .catch(function (err) { toast(err.message, true); loadState(); });
     });
 

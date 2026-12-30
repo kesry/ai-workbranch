@@ -45,12 +45,11 @@
       <button id="themeToggle" type="button" class="icon-btn" title="主题：跟随系统" aria-label="切换主题"></button>
       <span id="clock" class="clock"></span>
       <span id="webuiStatus" class="hint"></span>
-      <label class="switch-inline" title="打开/关闭 WebUI">
+      <label class="switch-inline" title="打开/关闭 UI">
         <input id="webuiToggle" type="checkbox">
         <span class="switch-ui"></span>
-        <span class="switch-label">WebUI</span>
+        <span class="switch-label">UI</span>
       </label>
-      <a id="openWebuiBtn" class="icon-btn" href="/webui/open" target="_blank" rel="noopener" title="打开 WebUI 页面" aria-label="打开 WebUI 页面">↗</a>
       <button id="logoutBtn" class="btn ghost">退出登录</button>
     </div>
   </header>
@@ -108,7 +107,7 @@
         <label>检查更新间隔（小时）
           <input id="checkInterval" type="number" min="1" max="168" required>
         </label>
-        <label>当前 WebUI 项目
+        <label>当前 UI 项目
           <select id="webuiProject"></select>
           <small>WebUI 端口（48988）根路径展示的项目；API 仍按 /workbuddy/v1、/marvis/v1 子路径访问。</small>
         </label>
@@ -118,8 +117,8 @@
         </label>
         <label class="switch-row">
           <input id="settingsWebuiToggle" type="checkbox">
-          <span>打开 WebUI</span>
-          <small>WebUI 默认不打开；也可以在这里手动打开/关闭，空闲超时会自动关闭。</small>
+          <span>访问UI</span>
+          <small>UI 默认不打开；也可以在这里手动打开/关闭，空闲超时会自动关闭。</small>
         </label>
         <div class="form-actions">
           <button type="submit" class="btn primary">保存设置</button>
@@ -164,7 +163,7 @@
         <label class="switch-row">
           <input id="psWebuiEnabled" type="checkbox">
           <span>允许 WebUI 访问</span>
-          <small>关闭后该项目不能作为当前 WebUI 通过 48988 访问。</small>
+          <small>关闭后该项目不能作为当前 UI 通过 48988 访问。</small>
         </label>
         <label class="switch-row">
           <input id="psWebuiBasicEnabled" type="checkbox">
