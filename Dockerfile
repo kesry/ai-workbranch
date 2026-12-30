@@ -19,7 +19,7 @@ FROM python:3.11-slim-bookworm
 ENV TZ=Asia/Shanghai \
     PYTHONUNBUFFERED=1 \
     GATEWAY_DATA_DIR=/data \
-    GATEWAY_LISTEN=127.0.0.1:8080 \
+    GATEWAY_LISTEN=127.0.0.1:8080
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends nginx tzdata ca-certificates curl \
