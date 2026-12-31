@@ -15,3 +15,8 @@ services:
     volumes:
       # 项目文件、账号数据、配置和备份都在这里；换网关镜像不会丢。
       - ./data:/data
+    # 启用内网穿透（ZeroTier / Tailscale）时取消下面注释；默认关闭 VPN 时不需要。
+    # cap_add:
+    #   - NET_ADMIN
+    # devices:
+    #   - /dev/net/tun:/dev/net/tun

@@ -312,6 +312,19 @@ main { padding: 20px 28px 48px; max-width: 1280px; margin: 0 auto; }
 
 /* 设置 */
 .settings { display: flex; flex-direction: column; gap: 20px; max-width: 720px; }
+.settings-section {
+  display: flex; flex-direction: column; gap: 18px;
+  padding-top: 18px; border-top: 1px solid var(--line);
+}
+.settings-section h3 { margin: 0; font-size: 15px; }
+.vpn-status {
+  display: flex; flex-direction: column; gap: 6px;
+  padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px;
+  background: var(--panel-3); font-size: 12px; color: var(--text-soft);
+}
+.vpn-item { line-height: 1.6; }
+.vpn-item.muted { color: var(--muted); }
+.vpn-item.vpn-error { color: var(--danger-text); }
 .settings label { display: flex; flex-direction: column; gap: 8px; font-size: 14px; }
 .settings small { color: var(--muted); font-size: 12px; line-height: 1.6; }
 .settings input[type=text], .settings input[type=password], .settings input[type=time],

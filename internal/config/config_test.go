@@ -17,6 +17,9 @@ func TestDefaultAndNormalize(t *testing.T) {
 	if c.WebUIEnabled || c.WebUIProject == "" || c.WebUIIdleMinutes != 3 {
 		t.Fatalf("默认 WebUI 设置不正确: %+v", c)
 	}
+	if c.IntranetEnabled || c.ZeroTierEnabled || c.TailscaleEnabled {
+		t.Fatalf("默认应关闭内网穿透: %+v", c)
+	}
 	c.GitHubProxyPrefix = "gh-proxy.com"
 	c.BackupTime = "99:99"
 	c.BackupRetentionDays = 0
@@ -80,5 +83,49 @@ func TestWebUIBaseURL(t *testing.T) {
 	c.WebUIBaseURL = "https://ui.example.com/prefix"
 	if err := c.Validate(); err == nil {
 		t.Fatal("带路径的 UI 域名应被拒绝")
+	}
+}
+
+func TestIntranetValidation(t *testing.T) {
+	c := Default()
+	c.ZeroTierEnabled = true
+	if err := c.Validate(); err == nil {
+		t.Fatal("启用 ZeroTier 但未填写网络 ID 应报错")
+	}
+	c.ZeroTierNetwork = "0123456789ABCDEF"
+	if err := c.Validate(); err != nil {
+		t.Fatalf("大写 ZeroTier 网络 ID 应通过校验: %v", err)
+	}
+	c.Normalize()
+	if c.ZeroTierNetwork != "0123456789abcdef" {
+		t.Fatalf("ZeroTier 网络 ID 应归一化为小写: %q", c.ZeroTierNetwork)
+	}
+	if err := c.Validate(); err != nil {
+		t.Fatalf("合法 ZeroTier 配置应通过: %v", err)
+	}
+	c.TailscaleEnabled = true
+	if err := c.Validate(); err == nil {
+		t.Fatal("启用 Tailscale 但未填写 Auth Key 应报错")
+	}
+	c.TailscaleAuthKey = "tskey-auth-test"
+	c.TailscaleHostname = "ai-workbranch"
+	if err := c.Validate(); err != nil {
+		t.Fatalf("合法 Tailscale 配置应通过: %v", err)
+	}
+	c.TailscaleHostname = "bad host"
+	if err := c.Validate(); err == nil {
+		t.Fatal("非法 Tailscale 主机名应报错")
+	}
+}
+
+func TestRedactedSettings(t *testing.T) {
+	c := Default()
+	c.TailscaleAuthKey = "tskey-auth-secret"
+	view := c.Redacted()
+	if _, ok := view["tailscale_authkey"]; ok {
+		t.Fatal("API 设置视图不应包含 Tailscale Auth Key")
+	}
+	if view["tailscale_authkey_set"] != true {
+		t.Fatalf("应标记 Auth Key 已设置: %#v", view["tailscale_authkey_set"])
 	}
 }

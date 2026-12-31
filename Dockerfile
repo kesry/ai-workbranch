@@ -22,8 +22,21 @@ ENV TZ=Asia/Shanghai \
     GATEWAY_LISTEN=127.0.0.1:8080 \
     GATEWAY_WEBUI_LISTEN=127.0.0.1:8081
 
-RUN apt-get update \
- && apt-get install -y --no-install-recommends nginx tzdata ca-certificates curl \
+RUN export DEBIAN_FRONTEND=noninteractive \
+ && printf '#!/bin/sh\nexit 101\n' > /usr/sbin/policy-rc.d \
+ && chmod +x /usr/sbin/policy-rc.d \
+ && apt-get update \
+ && apt-get install -y --no-install-recommends nginx tzdata ca-certificates curl iptables iproute2 \
+ && install -d -m 0755 /usr/share/keyrings \
+ && curl -fsSL https://pkgs.tailscale.com/stable/debian/bookworm.noarmor.gpg \
+      -o /usr/share/keyrings/tailscale-archive-keyring.gpg \
+ && echo 'deb [signed-by=/usr/share/keyrings/tailscale-archive-keyring.gpg] https://pkgs.tailscale.com/stable/debian bookworm main' \
+      > /etc/apt/sources.list.d/tailscale.list \
+ && echo 'deb [trusted=yes] https://download.zerotier.com/debian/bookworm bookworm main' \
+      > /etc/apt/sources.list.d/zerotier.list \
+ && apt-get update \
+ && apt-get install -y --no-install-recommends tailscale zerotier-one \
+ && rm -f /usr/sbin/policy-rc.d \
  && rm -rf /var/lib/apt/lists/* \
  && ln -snf /usr/share/zoneinfo/Asia/Shanghai /etc/localtime \
  && echo "Asia/Shanghai" > /etc/timezone \

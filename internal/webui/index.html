@@ -119,6 +119,41 @@
           <input id="webuiIdle" type="number" min="0" max="1440" required>
           <small>WebUI 默认不打开；打开后超过该时间无访问会自动关闭，设为 0 表示不自动关闭。</small>
         </label>
+        <div class="settings-section">
+          <h3>内网穿透</h3>
+          <label class="switch-row">
+            <input id="intranetEnabled" type="checkbox">
+            <span>启用内网穿透</span>
+            <small>默认关闭。开启后按下面勾选的软件加入你的 VPN 网络；容器需要 <code>/dev/net/tun</code> 和 <code>NET_ADMIN</code> 权限。</small>
+          </label>
+          <label class="switch-row">
+            <input id="zerotierEnabled" type="checkbox">
+            <span>ZeroTier</span>
+            <small>加入一个 ZeroTier 网络。首次加入后可能需要在 ZeroTier Central 授权该节点。</small>
+          </label>
+          <label>ZeroTier 网络 ID
+            <input id="zerotierNetwork" type="text" placeholder="16 位十六进制网络 ID" maxlength="16">
+            <small>在 ZeroTier Central 创建或查看网络后填写，例如 <code>8056c2e21c000001</code>。</small>
+          </label>
+          <label class="switch-row">
+            <input id="tailscaleEnabled" type="checkbox">
+            <span>Tailscale</span>
+            <small>使用 Auth Key 加入你的 Tailscale tailnet。</small>
+          </label>
+          <label>Tailscale Auth Key
+            <input id="tailscaleAuthKey" type="password" autocomplete="off" placeholder="tskey-auth-...；留空保持当前">
+            <small id="tailscaleAuthKeyHint"></small>
+          </label>
+          <label>Tailscale 主机名
+            <input id="tailscaleHostname" type="text" placeholder="ai-workbranch" maxlength="63">
+            <small>留空使用 <code>ai-workbranch</code>；只能包含字母、数字和连字符。</small>
+          </label>
+          <label class="switch-row">
+            <input id="tailscaleAuthKeyClear" type="checkbox">
+            <span>清除已保存的 Tailscale Auth Key</span>
+          </label>
+          <div id="vpnStatus" class="vpn-status"></div>
+        </div>
         <div class="form-actions">
           <button type="submit" class="btn primary">保存设置</button>
           <span id="settingsMsg" class="hint"></span>

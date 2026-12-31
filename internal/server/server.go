@@ -26,6 +26,7 @@ import (
 	"github.com/kesry/ai-workbranch/internal/backup"
 	"github.com/kesry/ai-workbranch/internal/config"
 	"github.com/kesry/ai-workbranch/internal/projects"
+	"github.com/kesry/ai-workbranch/internal/vpn"
 	"github.com/kesry/ai-workbranch/internal/webui"
 )
 
@@ -46,6 +47,7 @@ type Server struct {
 	mux             *http.ServeMux
 	proxies         []*projectProxy
 	webui           *webUIProxy
+	vpn             *vpn.Manager
 	webuiLastAccess atomic.Int64
 }
 
@@ -64,6 +66,7 @@ func New(store *config.Store, pm *projects.Manager, bm *backup.Manager, password
 		version:  version,
 		dataDir:  dataDir,
 		mux:      http.NewServeMux(),
+		vpn:      vpn.NewManager(dataDir, store),
 	}
 	s.webuiLastAccess.Store(time.Now().UnixNano())
 	for _, def := range projects.Definitions() {
@@ -72,6 +75,16 @@ func New(store *config.Store, pm *projects.Manager, bm *backup.Manager, password
 	s.webui = newWebUIProxy(s)
 	s.routes()
 	return s, nil
+}
+
+// StartVPN 启动内网穿透后台管理循环。
+func (s *Server) StartVPN(ctx context.Context) {
+	s.vpn.Start(ctx)
+}
+
+// CloseVPN 停止内网穿透进程。
+func (s *Server) CloseVPN() {
+	s.vpn.Close()
 }
 
 func loadOrCreateSecret(path string) ([]byte, error) {
@@ -290,20 +303,32 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 		"data_dir":    s.dataDir,
 		"backups_dir": s.bm.BackupsDir(),
 		"projects":    s.pm.List(),
-		"settings":    s.store.Get(),
+		"settings":    s.store.Get().Redacted(),
+		"vpn":         s.vpn.Status(),
 		"backups":     backups,
 	})
 }
 
 func (s *Server) handleGetSettings(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, s.store.Get())
+	writeJSON(w, http.StatusOK, s.store.Get().Redacted())
 }
 
 func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
-	var cfg config.Config
-	if err := decodeJSON(r, &cfg); err != nil {
+	var req struct {
+		config.Config
+		TailscaleAuthKeyClear bool `json:"tailscale_authkey_clear"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "请求格式错误"})
 		return
+	}
+	cfg := req.Config
+	existing := s.store.Get()
+	if cfg.TailscaleAuthKey == "" && !req.TailscaleAuthKeyClear {
+		cfg.TailscaleAuthKey = existing.TailscaleAuthKey
+	}
+	if req.TailscaleAuthKeyClear {
+		cfg.TailscaleAuthKey = ""
 	}
 	if cfg.WebUIProject != "" {
 		if _, ok := projects.DefinitionByID(cfg.WebUIProject); !ok {
@@ -318,6 +343,7 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 	if cfg.WebUIEnabled {
 		s.markWebUIAccess()
 	}
+	s.vpn.Apply()
 	if cfg.AutoUpdate {
 		s.pm.AutoUpdatePending()
 		go func() {
@@ -326,7 +352,7 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 			_ = s.pm.CheckUpdates(ctx)
 		}()
 	}
-	writeJSON(w, http.StatusOK, s.store.Get())
+	writeJSON(w, http.StatusOK, s.store.Get().Redacted())
 }
 
 func (s *Server) handleSetWebUIProject(w http.ResponseWriter, r *http.Request) {
@@ -347,7 +373,7 @@ func (s *Server) handleSetWebUIProject(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, s.store.Get())
+	writeJSON(w, http.StatusOK, s.store.Get().Redacted())
 }
 
 func (s *Server) handleOpenWebUI(w http.ResponseWriter, r *http.Request) {
@@ -358,7 +384,7 @@ func (s *Server) handleOpenWebUI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.markWebUIAccess()
-	writeJSON(w, http.StatusOK, s.store.Get())
+	writeJSON(w, http.StatusOK, s.store.Get().Redacted())
 }
 
 func (s *Server) handleCloseWebUI(w http.ResponseWriter, r *http.Request) {
@@ -368,7 +394,7 @@ func (s *Server) handleCloseWebUI(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, s.store.Get())
+	writeJSON(w, http.StatusOK, s.store.Get().Redacted())
 }
 
 func (s *Server) handleOpenWebUILink(w http.ResponseWriter, r *http.Request) {

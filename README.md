@@ -21,6 +21,7 @@
 - **控制台界面**：支持亮色 / 暗色 / 跟随系统主题，默认跟随系统；日志、项目设置和确认操作统一使用模态弹窗。
 - **停止状态持久化**：手动停止的项目在网关/容器重启后保持停止，不会自动启动；再次手动启动后恢复自动启动。
 - **版本选择与锁定**：项目卡片可选择任意 Release 版本安装或切换；锁定版本后不参与自动更新。
+- **内网穿透**：内置 ZeroTier 和 Tailscale，默认关闭；可在设置中分别启用并加入自己的 VPN 网络。
 - **统一登录**：控制台和两个项目的网页统一使用控制台密码登录（Cookie 会话，**不是 HTTP Basic**）。项目自己的 API 仍使用项目自带的 API Key，`/workbuddy/v1/` 与 `/marvis/v1/` 不要求控制台登录。
 - **时区**：固定 `Asia/Shanghai`（容器、进程、备份时间均按该时区）。
 - **GitHub 代理前缀**：设置项，默认留空（直连 GitHub）；提供“填入 gh-proxy.com”快捷按钮。用于查询 Release 与下载发布包。
@@ -49,6 +50,11 @@ services:
       ADMIN_PASSWORD: "改成你自己的密码"
     volumes:
       - ./data:/data
+    # 启用内网穿透（ZeroTier / Tailscale）时取消下面注释：
+    # cap_add:
+    #   - NET_ADMIN
+    # devices:
+    #   - /dev/net/tun:/dev/net/tun
 EOF
 
 docker compose up -d
@@ -142,7 +148,11 @@ HTTP Basic 认证是额外的项目级保护；如果通过公网访问，请在
 ├── session-secret                    # 会话签名密钥
 ├── logs/
 │   ├── workbuddy2api-hub.log
-│   └── marvis-proxy.log
+│   ├── marvis-proxy.log
+│   ├── zerotier.log
+│   └── tailscale.log
+├── zerotier/                         # ZeroTier 节点身份
+├── tailscale/                        # Tailscale 状态与 socket
 ├── backups/
 │   ├── workbuddy2api-hub-20261230.bak.zip
 │   └── marvis-proxy-20261230.bak.zip
@@ -179,6 +189,43 @@ HTTP Basic 认证是额外的项目级保护；如果通过公网访问，请在
 | 当前 WebUI 项目 | workbuddy2api-hub | `48988` 根路径展示的项目，可在控制台切换。 |
 | WebUI 空闲自动关闭 | `3` 分钟 | 打开后超过该时间无访问自动关闭；设为 `0` 表示不自动关闭。 |
 | UI 访问地址 | 空 | 例如 `https://ui.example.com`；留空使用当前控制台主机名 + `:48988`。 |
+| 内网穿透 | 关闭 | 总开关；默认关闭，开启后才启动已勾选的 ZeroTier / Tailscale。 |
+| ZeroTier | 关闭 | 填写 16 位十六进制网络 ID 后加入该网络。 |
+| Tailscale | 关闭 | 填写 Auth Key 后加入 tailnet，可选设置节点主机名。 |
+
+## 内网穿透
+
+容器镜像已内置 ZeroTier 和 Tailscale，默认全部关闭。设置页的“内网穿透”区域可以：
+
+- 打开/关闭内网穿透总开关；
+- 单独启用 ZeroTier，填写 16 位十六进制网络 ID；
+- 单独启用 Tailscale，填写 Auth Key，可选主机名；
+- 查看两个服务的运行状态、节点 ID / IP 和错误信息。
+
+容器需要访问 `/dev/net/tun` 并具备 `NET_ADMIN` 权限。Docker Compose 中取消下面注释：
+
+```yaml
+    cap_add:
+      - NET_ADMIN
+    devices:
+      - /dev/net/tun:/dev/net/tun
+```
+
+Docker Run 则在命令中加入：
+
+```bash
+  --cap-add NET_ADMIN \
+  --device /dev/net/tun:/dev/net/tun \
+```
+
+没有这两个权限时容器仍可正常启动，但启用 ZeroTier/Tailscale 会失败，设置页会显示错误，日志在：
+
+- `/data/logs/zerotier.log`
+- `/data/logs/tailscale.log`
+
+ZeroTier 节点身份保存在 `/data/zerotier/`，Tailscale 状态保存在 `/data/tailscale/`。ZeroTier 首次加入网络后可能需要在 ZeroTier Central 授权节点；Tailscale 建议使用可重复使用的 Auth Key，节点名留空时默认为 `ai-workbranch`。
+
+Tailscale Auth Key 保存在 `/data/config.json`（权限 600），控制台 API 不会返回明文，只返回是否已设置。通过公网访问控制台时请使用 HTTPS。
 
 ## 自定义仓库与启动命令
 

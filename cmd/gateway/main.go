@@ -69,6 +69,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
+	srv.StartVPN(ctx)
 	pm.StartAll()
 	go pm.RunScheduler(ctx)
 	go bm.RunScheduler(ctx)
@@ -116,4 +117,5 @@ func main() {
 	}
 	// ListenAndServe 返回后再停项目进程，避免主进程提前退出留下孤儿进程。
 	pm.Shutdown()
+	srv.CloseVPN()
 }

@@ -208,6 +208,7 @@
     var webuiOpen = !!(state.settings && state.settings.webui_enabled);
     $('webuiStatus').textContent = webuiOpen ? '已打开' : '已关闭';
     $('webuiToggle').checked = webuiOpen;
+    renderVPNStatus();
     renderProjects();
     renderBackups();
     if (!settingsLoaded) {
@@ -361,13 +362,49 @@
     $('backupTime').value = s.backup_time || '03:00';
     $('backupRetention').value = s.backup_retention_days || 7;
     $('checkInterval').value = s.update_check_interval_hours || 6;
-    $('webuiIdle').value = s.webui_idle_minutes || 3;
+    $('webuiIdle').value = s.webui_idle_minutes == null ? 3 : s.webui_idle_minutes;
     $('webuiBaseUrl').value = s.webui_base_url || '';
+    $('intranetEnabled').checked = !!s.intranet_enabled;
+    $('zerotierEnabled').checked = !!s.zerotier_enabled;
+    $('zerotierNetwork').value = s.zerotier_network || '';
+    $('tailscaleEnabled').checked = !!s.tailscale_enabled;
+    $('tailscaleAuthKey').value = '';
+    $('tailscaleHostname').value = s.tailscale_hostname || '';
+    $('tailscaleAuthKeyClear').checked = false;
+    $('tailscaleAuthKeyHint').textContent = s.tailscale_authkey_set
+      ? '当前已保存 Auth Key；留空表示保持当前值。'
+      : '尚未设置 Auth Key；启用 Tailscale 时请填写。';
     var sel = $('webuiProject');
     var current = s.webui_project || '';
     sel.innerHTML = (state.projects || []).map(function (p) {
       return '<option value="' + esc(p.id) + '"' + (p.id === current ? ' selected' : '') + '>' + esc(p.name) + '</option>';
     }).join('');
+  }
+
+  function renderVPNStatus() {
+    var box = $('vpnStatus');
+    if (!box) return;
+    var v = state.vpn || {};
+    if (!v.enabled) {
+      box.innerHTML = '<div class="vpn-item muted">内网穿透当前关闭</div>';
+      return;
+    }
+    function line(name, svc) {
+      svc = svc || {};
+      var text = svc.enabled ? (svc.running ? '运行中' : '未运行') : '未启用';
+      var detail = [];
+      if (svc.state) detail.push(svc.state);
+      if (svc.detail) detail.push('主机 ' + svc.detail);
+      if (svc.network) detail.push('网络 ' + svc.network);
+      if (svc.node_id) detail.push('节点 ' + svc.node_id);
+      if (svc.ips && svc.ips.length) detail.push('IP ' + svc.ips.join(', '));
+      var cls = 'vpn-item';
+      if (svc.error) cls += ' vpn-error';
+      return '<div class="' + cls + '"><b>' + esc(name) + '</b>：' + esc(text) +
+        (detail.length ? ' · ' + esc(detail.join(' · ')) : '') +
+        (svc.error ? ' · ' + esc(svc.error) : '') + '</div>';
+    }
+    box.innerHTML = line('ZeroTier', v.zerotier) + line('Tailscale', v.tailscale);
   }
 
   function projectAction(id, action) {
@@ -688,13 +725,21 @@
         webui_enabled: !!(state.settings && state.settings.webui_enabled),
         webui_project: $('webuiProject').value,
         webui_idle_minutes: parseInt($('webuiIdle').value, 10),
-        webui_base_url: $('webuiBaseUrl').value.trim()
+        webui_base_url: $('webuiBaseUrl').value.trim(),
+        intranet_enabled: $('intranetEnabled').checked,
+        zerotier_enabled: $('zerotierEnabled').checked,
+        zerotier_network: $('zerotierNetwork').value.trim(),
+        tailscale_enabled: $('tailscaleEnabled').checked,
+        tailscale_authkey: $('tailscaleAuthKey').value.trim(),
+        tailscale_authkey_clear: $('tailscaleAuthKeyClear').checked,
+        tailscale_hostname: $('tailscaleHostname').value.trim()
       };
       api('/api/settings', { method: 'PUT', body: JSON.stringify(payload) })
         .then(function (saved) {
           state.settings = saved;
           $('settingsMsg').textContent = '已保存';
           toast('设置已保存');
+          renderSettings();
           setTimeout(function () { $('settingsMsg').textContent = ''; }, 3000);
           if (saved.auto_update) setTimeout(loadState, 1500);
         })
