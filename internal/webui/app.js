@@ -6,6 +6,7 @@
   var settingsProject = null;
   var currentLogProject = null;
   var versionSelection = {};
+  var projectListEditing = false;
   var pollTimer = null;
   var toastTimer = null;
   var themeMode = 'auto';
@@ -224,6 +225,7 @@
 
   function renderProjects() {
     var list = $('projectList');
+    if (projectListEditing) return;
     var projects = state.projects || [];
     if (!projects.length) {
       list.innerHTML = '<div class="empty">没有可部署的项目</div>';
@@ -591,6 +593,13 @@
       projectAction(btn.dataset.id, btn.dataset.action);
     });
 
+    $('projectList').addEventListener('focusin', function (ev) {
+      if (ev.target && ev.target.matches('select')) projectListEditing = true;
+    });
+    $('projectList').addEventListener('focusout', function (ev) {
+      if (ev.target && ev.target.matches('select')) projectListEditing = false;
+    });
+
     $('projectList').addEventListener('change', function (ev) {
       var input = ev.target.closest('input[type=radio][name=webuiProject]');
       if (input) {
@@ -602,6 +611,8 @@
       var select = ev.target.closest('select[data-version-select]');
       if (select) {
         versionSelection[select.dataset.versionSelect] = select.value;
+        projectListEditing = false;
+        renderProjects();
         return;
       }
       var lock = ev.target.closest('input[data-version-lock]');
