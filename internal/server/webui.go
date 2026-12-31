@@ -157,29 +157,24 @@ func (s *Server) isTrustedUIHost(r *http.Request, base string) bool {
 		return false
 	}
 	for _, host := range []string{r.Host, r.Header.Get("X-Forwarded-Host")} {
-		if host != "" && sameURLHost(u, host, requestScheme(r)) {
+		if host != "" && sameURLHost(u, host) {
 			return true
 		}
 	}
 	return false
 }
 
-func sameURLHost(u *url.URL, requestHost, requestScheme string) bool {
-	baseHost := u.Host
-	if u.Scheme == "http" && strings.HasSuffix(baseHost, ":80") {
-		baseHost = strings.TrimSuffix(baseHost, ":80")
+func sameURLHost(u *url.URL, requestHost string) bool {
+	// 反向代理经常会丢掉外部端口（例如外部 :233 转发到容器 48988），
+	// 因此只比较主机名；配置的完整地址仍用于生成跳转 URL。
+	return strings.EqualFold(hostOnly(u.Host), hostOnly(requestHost))
+}
+
+func hostOnly(host string) string {
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		return h
 	}
-	if u.Scheme == "https" && strings.HasSuffix(baseHost, ":443") {
-		baseHost = strings.TrimSuffix(baseHost, ":443")
-	}
-	reqHost := requestHost
-	if requestScheme == "http" && strings.HasSuffix(reqHost, ":80") {
-		reqHost = strings.TrimSuffix(reqHost, ":80")
-	}
-	if requestScheme == "https" && strings.HasSuffix(reqHost, ":443") {
-		reqHost = strings.TrimSuffix(reqHost, ":443")
-	}
-	return strings.EqualFold(baseHost, reqHost)
+	return strings.Trim(host, "[]")
 }
 
 func (s *Server) markWebUIAccess() {

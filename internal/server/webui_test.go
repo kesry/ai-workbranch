@@ -187,7 +187,7 @@ func TestCloseIdleWebUI(t *testing.T) {
 func TestWebUIBaseURLTrustedHost(t *testing.T) {
 	s := newTestServer(t)
 	cfg := s.store.Get()
-	cfg.WebUIBaseURL = "https://ui.example.com"
+	cfg.WebUIBaseURL = "https://ui.example.com:233"
 	if err := s.store.Set(cfg); err != nil {
 		t.Fatal(err)
 	}
@@ -195,12 +195,13 @@ func TestWebUIBaseURLTrustedHost(t *testing.T) {
 
 	// 配置的 UI 域名不需要控制台会话；WebUI 未打开时应直接返回 403，而不是跳转登录。
 	rec := httptest.NewRecorder()
+	// 反向代理可能把外部 :233 去掉，只保留 Host 主机名。
 	req := httptest.NewRequest("GET", "http://ui.example.com/", nil)
 	h.ServeHTTP(rec, req)
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("配置的 UI 域名应跳过控制台登录: %d", rec.Code)
 	}
-	if got := s.webUIBaseURL(req); got != "https://ui.example.com/" {
+	if got := s.webUIBaseURL(req); got != "https://ui.example.com:233/" {
 		t.Fatalf("UI 跳转地址错误: %q", got)
 	}
 
