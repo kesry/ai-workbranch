@@ -66,3 +66,19 @@ func TestStoreRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestWebUIBaseURL(t *testing.T) {
+	c := Default()
+	c.WebUIBaseURL = "ui.example.com/"
+	c.Normalize()
+	if c.WebUIBaseURL != "https://ui.example.com" {
+		t.Fatalf("UI 域名归一化错误: %q", c.WebUIBaseURL)
+	}
+	if err := c.Validate(); err != nil {
+		t.Fatalf("合法 UI 域名应通过校验: %v", err)
+	}
+	c.WebUIBaseURL = "https://ui.example.com/prefix"
+	if err := c.Validate(); err == nil {
+		t.Fatal("带路径的 UI 域名应被拒绝")
+	}
+}

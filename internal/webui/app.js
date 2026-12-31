@@ -39,6 +39,9 @@
   }
 
   function webuiURL() {
+    if (state && state.settings && state.settings.webui_base_url) {
+      return state.settings.webui_base_url.replace(/\/$/, '') + '/';
+    }
     var host = location.hostname;
     if (host.indexOf(':') >= 0 && host.charAt(0) !== '[') host = '[' + host + ']';
     return location.protocol + '//' + host + ':48988/';
@@ -255,13 +258,13 @@
       } else if (p.latest_version) {
         parts.push('<span>·</span><span>最新 <b>' + esc(p.latest_version) + '</b></span>');
       }
-      parts.push('</div>');
       if (p.update_available) {
-        parts.push('<div><span class="badge update">有新版本 ' + esc(p.latest_version) + '</span></div>');
+        parts.push('<span class="badge update">有新版本 ' + esc(p.latest_version) + '</span>');
       }
       if (p.version_locked) {
-        parts.push('<div><span class="badge">已锁定版本</span></div>');
+        parts.push('<span class="badge">已锁定版本</span>');
       }
+      parts.push('</div>');
       if (p.busy) {
         parts.push('<div class="progress">' + esc(p.progress || '处理中…') + '</div>');
       }
@@ -288,25 +291,31 @@
       }).join('');
       var versionChanged = !p.installed || selectedVersion !== (p.version || '');
       var sameVersion = p.installed && selectedVersion === (p.version || '');
-      parts.push('<div class="version-bar">' +
-        '<label>版本 <select data-version-select="' + esc(p.id) + '"' + (p.busy ? ' disabled' : '') + '>' + versionOptions + '</select></label>' +
-        '<label class="lock-version"><input type="checkbox" data-version-lock="' + esc(p.id) + '"' +
+      parts.push('<div class="card-controls">');
+      parts.push('<div class="control-row version-row">' +
+        '<span class="control-label">版本</span>' +
+        '<select data-version-select="' + esc(p.id) + '"' + (p.busy ? ' disabled' : '') + '>' + versionOptions + '</select>' +
+        '<label class="check-inline"><input type="checkbox" data-version-lock="' + esc(p.id) + '"' +
         (p.version_locked ? ' checked' : '') + (p.busy ? ' disabled' : '') + '> 锁定版本</label>' +
         '<button class="btn' + (versionChanged ? ' primary' : '') + '" data-action="install-version" data-id="' + esc(p.id) + '"' +
         (p.busy ? ' disabled' : '') + '>' + (p.installed ? (sameVersion ? '重新安装' : '切换版本') : '安装所选版本') + '</button>' +
         '</div>');
-      parts.push('<div class="actions">');
+      if (p.installed) {
+        parts.push('<div class="control-row ui-row">' +
+          '<span class="control-label">当前</span>' +
+          '<label class="radio-inline" title="设为当前 UI">' +
+          '<input type="radio" name="webuiProject" value="' + esc(p.id) + '"' + (isCurrent ? ' checked' : '') + '>' +
+          '<span>UI</span></label>' +
+          (isCurrent ? '<a class="btn" href="/webui/open" target="_blank" rel="noopener">访问UI</a>' : '') +
+          '</div>');
+      }
+      parts.push('</div>');
+      parts.push('<div class="card-actions">');
       if (p.busy) {
         parts.push('<button class="btn" disabled>处理中…</button>');
       } else if (!p.installed) {
         parts.push('<button class="btn" data-action="settings" data-id="' + esc(p.id) + '">设置</button>');
       } else {
-        parts.push('<label class="radio-inline" title="设为当前 UI">' +
-          '<input type="radio" name="webuiProject" value="' + esc(p.id) + '"' + (isCurrent ? ' checked' : '') + '>' +
-          '<span>UI</span></label>');
-        if (isCurrent) {
-          parts.push('<a class="btn" href="/webui/open" target="_blank" rel="noopener">访问UI</a>');
-        }
         if (p.update_available && !p.version_locked) {
           parts.push('<button class="btn primary" data-action="update" data-id="' + esc(p.id) + '">更新到 ' + esc(p.latest_version) + '</button>');
         }
@@ -353,6 +362,7 @@
     $('backupRetention').value = s.backup_retention_days || 7;
     $('checkInterval').value = s.update_check_interval_hours || 6;
     $('webuiIdle').value = s.webui_idle_minutes || 3;
+    $('webuiBaseUrl').value = s.webui_base_url || '';
     var sel = $('webuiProject');
     var current = s.webui_project || '';
     sel.innerHTML = (state.projects || []).map(function (p) {
@@ -677,7 +687,8 @@
         update_check_interval_hours: parseInt($('checkInterval').value, 10),
         webui_enabled: !!(state.settings && state.settings.webui_enabled),
         webui_project: $('webuiProject').value,
-        webui_idle_minutes: parseInt($('webuiIdle').value, 10)
+        webui_idle_minutes: parseInt($('webuiIdle').value, 10),
+        webui_base_url: $('webuiBaseUrl').value.trim()
       };
       api('/api/settings', { method: 'PUT', body: JSON.stringify(payload) })
         .then(function (saved) {

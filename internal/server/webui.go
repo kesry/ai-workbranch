@@ -55,13 +55,13 @@ func newWebUIProxy(srv *Server) *webUIProxy {
 
 func (p *webUIProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s := p.srv
-	if !s.isAuthed(r) {
+	cfg := s.store.Get()
+	if !s.isTrustedUIHost(r, cfg.WebUIBaseURL) && !s.isAuthed(r) {
 		next := requestURL(r)
 		mgmt := managementBaseURL(r)
 		http.Redirect(w, r, mgmt+"/login?next="+url.QueryEscape(next), http.StatusFound)
 		return
 	}
-	cfg := s.store.Get()
 	if !cfg.WebUIEnabled {
 		writeSimplePage(w, http.StatusForbidden, "WebUI 未打开", "请到控制台点击“打开 WebUI”；长时间无访问会自动关闭。")
 		return
@@ -128,7 +128,11 @@ func managementBaseURL(r *http.Request) string {
 	return scheme + "://" + net.JoinHostPort(h, "48987")
 }
 
-func webUIBaseURL(r *http.Request) string {
+func (s *Server) webUIBaseURL(r *http.Request) string {
+	cfg := s.store.Get()
+	if v := strings.TrimSpace(cfg.WebUIBaseURL); v != "" {
+		return strings.TrimRight(v, "/") + "/"
+	}
 	scheme := requestScheme(r)
 	host := r.Header.Get("X-Forwarded-Host")
 	if host == "" {
@@ -142,6 +146,40 @@ func webUIBaseURL(r *http.Request) string {
 		h = "localhost"
 	}
 	return scheme + "://" + net.JoinHostPort(h, "48988") + "/"
+}
+
+func (s *Server) isTrustedUIHost(r *http.Request, base string) bool {
+	if strings.TrimSpace(base) == "" {
+		return false
+	}
+	u, err := url.Parse(base)
+	if err != nil || u.Host == "" {
+		return false
+	}
+	for _, host := range []string{r.Host, r.Header.Get("X-Forwarded-Host")} {
+		if host != "" && sameURLHost(u, host, requestScheme(r)) {
+			return true
+		}
+	}
+	return false
+}
+
+func sameURLHost(u *url.URL, requestHost, requestScheme string) bool {
+	baseHost := u.Host
+	if u.Scheme == "http" && strings.HasSuffix(baseHost, ":80") {
+		baseHost = strings.TrimSuffix(baseHost, ":80")
+	}
+	if u.Scheme == "https" && strings.HasSuffix(baseHost, ":443") {
+		baseHost = strings.TrimSuffix(baseHost, ":443")
+	}
+	reqHost := requestHost
+	if requestScheme == "http" && strings.HasSuffix(reqHost, ":80") {
+		reqHost = strings.TrimSuffix(reqHost, ":80")
+	}
+	if requestScheme == "https" && strings.HasSuffix(reqHost, ":443") {
+		reqHost = strings.TrimSuffix(reqHost, ":443")
+	}
+	return strings.EqualFold(baseHost, reqHost)
 }
 
 func (s *Server) markWebUIAccess() {

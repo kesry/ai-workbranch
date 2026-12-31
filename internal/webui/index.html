@@ -111,6 +111,10 @@
           <select id="webuiProject"></select>
           <small>WebUI 端口（48988）根路径展示的项目；API 仍按 /workbuddy/v1、/marvis/v1 子路径访问。</small>
         </label>
+        <label>UI 访问地址
+          <input id="webuiBaseUrl" type="text" placeholder="https://ui.example.com">
+          <small>留空使用当前控制台域名:48988；配置后“访问UI”会跳转到该地址。该域名访问 UI 不再要求控制台登录，仍受 UI 开关、空闲关闭和项目 Basic 认证保护。</small>
+        </label>
         <label>WebUI 空闲自动关闭（分钟）
           <input id="webuiIdle" type="number" min="0" max="1440" required>
           <small>WebUI 默认不打开；打开后超过该时间无访问会自动关闭，设为 0 表示不自动关闭。</small>

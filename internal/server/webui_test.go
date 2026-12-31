@@ -183,3 +183,32 @@ func TestCloseIdleWebUI(t *testing.T) {
 		t.Fatal("WebUI 应保持打开")
 	}
 }
+
+func TestWebUIBaseURLTrustedHost(t *testing.T) {
+	s := newTestServer(t)
+	cfg := s.store.Get()
+	cfg.WebUIBaseURL = "https://ui.example.com"
+	if err := s.store.Set(cfg); err != nil {
+		t.Fatal(err)
+	}
+	h := s.WebUIHandler()
+
+	// 配置的 UI 域名不需要控制台会话；WebUI 未打开时应直接返回 403，而不是跳转登录。
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest("GET", "http://ui.example.com/", nil)
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("配置的 UI 域名应跳过控制台登录: %d", rec.Code)
+	}
+	if got := s.webUIBaseURL(req); got != "https://ui.example.com/" {
+		t.Fatalf("UI 跳转地址错误: %q", got)
+	}
+
+	// 其他域名仍然要求控制台登录。
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest("GET", "http://other.example.com/", nil)
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusFound {
+		t.Fatalf("非 UI 域名应跳转登录: %d", rec.Code)
+	}
+}

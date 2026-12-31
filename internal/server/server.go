@@ -383,7 +383,7 @@ func (s *Server) handleOpenWebUILink(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.markWebUIAccess()
-	http.Redirect(w, r, webUIBaseURL(r), http.StatusFound)
+	http.Redirect(w, r, s.webUIBaseURL(r), http.StatusFound)
 }
 
 func (s *Server) handleCheckUpdates(w http.ResponseWriter, r *http.Request) {

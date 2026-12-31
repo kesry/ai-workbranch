@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -31,6 +32,8 @@ type Config struct {
 	WebUIProject string `json:"webui_project"`
 	// WebUIIdleMinutes 为 WebUI 端口无访问后自动关闭的分钟数；0 表示不自动关闭。
 	WebUIIdleMinutes int `json:"webui_idle_minutes"`
+	// WebUIBaseURL 是外部访问 WebUI 的地址（协议+域名），留空时使用当前主机:48988。
+	WebUIBaseURL string `json:"webui_base_url"`
 }
 
 // Default 返回默认设置：代理前缀留空、自动更新关闭。
@@ -53,6 +56,7 @@ var timePattern = regexp.MustCompile(`^([01]\d|2[0-3]):[0-5]\d$`)
 func (c *Config) Normalize() {
 	c.GitHubProxyPrefix = strings.TrimSpace(c.GitHubProxyPrefix)
 	c.WebUIProject = strings.TrimSpace(c.WebUIProject)
+	c.WebUIBaseURL = normalizeBaseURL(c.WebUIBaseURL)
 	if c.GitHubProxyPrefix != "" {
 		if !strings.Contains(c.GitHubProxyPrefix, "://") {
 			c.GitHubProxyPrefix = "https://" + c.GitHubProxyPrefix
@@ -101,7 +105,37 @@ func (c Config) Validate() error {
 	if p := strings.TrimSpace(c.GitHubProxyPrefix); strings.ContainsAny(p, " \t\r\n") {
 		return errors.New("GitHub 代理前缀不能包含空白字符")
 	}
+	if v := normalizeBaseURL(c.WebUIBaseURL); v != "" {
+		if strings.ContainsAny(v, " \t\r\n") {
+			return errors.New("UI 访问地址不能包含空白字符")
+		}
+		u, err := url.Parse(v)
+		if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
+			return errors.New("UI 访问地址格式应为 http(s)://域名")
+		}
+		if u.Path != "" || u.RawQuery != "" || u.Fragment != "" {
+			return errors.New("UI 访问地址只填写协议和域名，不要带路径")
+		}
+	}
 	return nil
+}
+
+func normalizeBaseURL(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ""
+	}
+	if !strings.Contains(raw, "://") {
+		raw = "https://" + raw
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" {
+		return raw
+	}
+	u.Path = strings.TrimRight(u.Path, "/")
+	u.RawQuery = ""
+	u.Fragment = ""
+	return strings.TrimRight(u.String(), "/")
 }
 
 // Store 是线程安全的配置存储，改动会原子写入磁盘。
