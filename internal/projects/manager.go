@@ -890,6 +890,10 @@ func (m *Manager) installFiles(p *project, newRoot string, rel *releases.Release
 			_ = os.Remove(m.statePath(p.def.ID))
 		}
 	}
+	if err := m.preserveRuntimeFiles(p, oldDir, appDir); err != nil {
+		rollback()
+		return err
+	}
 	if err := m.ensureDataDirs(p.def); err != nil {
 		rollback()
 		return err
@@ -916,6 +920,84 @@ func (m *Manager) installFiles(p *project, newRoot string, rel *releases.Release
 	}
 	_ = os.RemoveAll(oldDir)
 	return nil
+}
+
+// preserveRuntimeFiles 在替换代码目录时保留项目自己的运行文件。
+// marvis 把 models.json、模型备份和日志放在代码目录根下，不能随代码替换丢失。
+func (m *Manager) preserveRuntimeFiles(p *project, oldDir, newDir string) error {
+	if p.def.ID != "marvis-proxy" {
+		return nil
+	}
+	entries, err := os.ReadDir(oldDir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	for _, entry := range entries {
+		name := entry.Name()
+		if name != "models.json" && !strings.HasPrefix(name, "models.json.bak.") {
+			continue
+		}
+		if entry.IsDir() {
+			continue
+		}
+		if err := copyFile(filepath.Join(oldDir, name), filepath.Join(newDir, name)); err != nil {
+			return err
+		}
+	}
+	oldLogs := filepath.Join(oldDir, "logs")
+	if info, err := os.Stat(oldLogs); err == nil && info.IsDir() {
+		if err := copyDir(oldLogs, filepath.Join(newDir, "logs")); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func copyFile(src, dst string) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	info, err := in.Stat()
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		return err
+	}
+	out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, info.Mode().Perm())
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		out.Close()
+		return err
+	}
+	return out.Close()
+}
+
+func copyDir(src, dst string) error {
+	return filepath.Walk(src, func(path string, info os.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(src, path)
+		if err != nil {
+			return err
+		}
+		target := filepath.Join(dst, rel)
+		if info.IsDir() {
+			return os.MkdirAll(target, info.Mode().Perm())
+		}
+		if !info.Mode().IsRegular() {
+			return nil
+		}
+		return copyFile(path, target)
+	})
 }
 
 func (m *Manager) fail(p *project, err error) {

@@ -168,3 +168,42 @@ func TestVersionLockAndVersionsList(t *testing.T) {
 		t.Fatalf("取消版本锁定失败: %+v %v", ov, err)
 	}
 }
+
+func TestPreserveMarvisRuntimeFiles(t *testing.T) {
+	oldDir := t.TempDir()
+	newDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(oldDir, "models.json"), []byte(`{"models":[]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(oldDir, "models.json.bak.1"), []byte(`{"old":true}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(oldDir, "logs"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(oldDir, "logs", "serve.log"), []byte("log line\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	m := &Manager{}
+	p := &project{def: Definition{ID: "marvis-proxy"}}
+	if err := m.preserveRuntimeFiles(p, oldDir, newDir); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"models.json", "models.json.bak.1", filepath.Join("logs", "serve.log")} {
+		if _, err := os.Stat(filepath.Join(newDir, name)); err != nil {
+			t.Fatalf("运行文件未保留 %s: %v", name, err)
+		}
+	}
+
+	// 其他项目不受影响。
+	old2 := t.TempDir()
+	new2 := t.TempDir()
+	os.WriteFile(filepath.Join(old2, "models.json"), []byte(`{}`), 0o644)
+	p2 := &project{def: Definition{ID: "workbuddy2api-hub"}}
+	if err := m.preserveRuntimeFiles(p2, old2, new2); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(new2, "models.json")); !os.IsNotExist(err) {
+		t.Fatal("其他项目不应被复制 models.json")
+	}
+}
