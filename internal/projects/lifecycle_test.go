@@ -169,7 +169,7 @@ func TestVersionLockAndVersionsList(t *testing.T) {
 	}
 }
 
-func TestPreserveMarvisRuntimeFiles(t *testing.T) {
+func TestPreserveMarvisLogsOnly(t *testing.T) {
 	oldDir := t.TempDir()
 	newDir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(oldDir, "models.json"), []byte(`{"models":[]}`), 0o644); err != nil {
@@ -189,9 +189,12 @@ func TestPreserveMarvisRuntimeFiles(t *testing.T) {
 	if err := m.preserveRuntimeFiles(p, oldDir, newDir); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"models.json", "models.json.bak.1", filepath.Join("logs", "serve.log")} {
-		if _, err := os.Stat(filepath.Join(newDir, name)); err != nil {
-			t.Fatalf("运行文件未保留 %s: %v", name, err)
+	if _, err := os.Stat(filepath.Join(newDir, "logs", "serve.log")); err != nil {
+		t.Fatalf("日志未保留: %v", err)
+	}
+	for _, name := range []string{"models.json", "models.json.bak.1"} {
+		if _, err := os.Stat(filepath.Join(newDir, name)); !os.IsNotExist(err) {
+			t.Fatalf("models.json 应直接使用新版本，不应保留旧文件 %s", name)
 		}
 	}
 

@@ -922,30 +922,11 @@ func (m *Manager) installFiles(p *project, newRoot string, rel *releases.Release
 	return nil
 }
 
-// preserveRuntimeFiles 在替换代码目录时保留项目自己的运行文件。
-// marvis 把 models.json、模型备份和日志放在代码目录根下，不能随代码替换丢失。
+// preserveRuntimeFiles 在替换代码目录时保留项目日志。
+// marvis 的 models.json 直接使用新版本文件；config.json 和 data/ 在项目目录下，不受替换影响。
 func (m *Manager) preserveRuntimeFiles(p *project, oldDir, newDir string) error {
 	if p.def.ID != "marvis-proxy" {
 		return nil
-	}
-	entries, err := os.ReadDir(oldDir)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil
-		}
-		return err
-	}
-	for _, entry := range entries {
-		name := entry.Name()
-		if name != "models.json" && !strings.HasPrefix(name, "models.json.bak.") {
-			continue
-		}
-		if entry.IsDir() {
-			continue
-		}
-		if err := copyFile(filepath.Join(oldDir, name), filepath.Join(newDir, name)); err != nil {
-			return err
-		}
 	}
 	oldLogs := filepath.Join(oldDir, "logs")
 	if info, err := os.Stat(oldLogs); err == nil && info.IsDir() {
