@@ -5,6 +5,7 @@
   var settingsLoaded = false;
   var settingsProject = null;
   var currentLogProject = null;
+  var versionSelection = {};
   var pollTimer = null;
   var toastTimer = null;
   var themeMode = 'auto';
@@ -256,6 +257,9 @@
       if (p.update_available) {
         parts.push('<div><span class="badge update">有新版本 ' + esc(p.latest_version) + '</span></div>');
       }
+      if (p.version_locked) {
+        parts.push('<div><span class="badge">已锁定版本</span></div>');
+      }
       if (p.busy) {
         parts.push('<div class="progress">' + esc(p.progress || '处理中…') + '</div>');
       }
@@ -265,11 +269,34 @@
       if (p.check_error) {
         parts.push('<div class="error-line">检查更新失败：' + esc(p.check_error) + '</div>');
       }
+      var versionList = (p.versions || []).slice();
+      var addVersion = function (v) {
+        if (v && versionList.indexOf(v) < 0) versionList.push(v);
+      };
+      addVersion(p.latest_version);
+      addVersion(p.version);
+      var selectedVersion = versionSelection[p.id];
+      if (!selectedVersion || versionList.indexOf(selectedVersion) < 0) {
+        selectedVersion = p.installed ? (p.version || '') : (p.latest_version || versionList[0] || '');
+      }
+      if (!versionList.length) versionList = [''];
+      var versionOptions = versionList.map(function (v) {
+        return '<option value="' + esc(v) + '"' + (v === selectedVersion ? ' selected' : '') + '>' +
+          (v ? esc(v) : '最新版本') + '</option>';
+      }).join('');
+      var versionChanged = !p.installed || selectedVersion !== (p.version || '');
+      var sameVersion = p.installed && selectedVersion === (p.version || '');
+      parts.push('<div class="version-bar">' +
+        '<label>版本 <select data-version-select="' + esc(p.id) + '"' + (p.busy ? ' disabled' : '') + '>' + versionOptions + '</select></label>' +
+        '<label class="lock-version"><input type="checkbox" data-version-lock="' + esc(p.id) + '"' +
+        (p.version_locked ? ' checked' : '') + (p.busy ? ' disabled' : '') + '> 锁定版本</label>' +
+        '<button class="btn' + (versionChanged ? ' primary' : '') + '" data-action="install-version" data-id="' + esc(p.id) + '"' +
+        (p.busy ? ' disabled' : '') + '>' + (p.installed ? (sameVersion ? '重新安装' : '切换版本') : '安装所选版本') + '</button>' +
+        '</div>');
       parts.push('<div class="actions">');
       if (p.busy) {
         parts.push('<button class="btn" disabled>处理中…</button>');
       } else if (!p.installed) {
-        parts.push('<button class="btn primary" data-action="install" data-id="' + esc(p.id) + '">安装</button>');
         parts.push('<button class="btn" data-action="settings" data-id="' + esc(p.id) + '">设置</button>');
       } else {
         parts.push('<label class="radio-inline" title="设为当前 UI">' +
@@ -278,7 +305,7 @@
         if (isCurrent) {
           parts.push('<a class="btn" href="/webui/open" target="_blank" rel="noopener">访问UI</a>');
         }
-        if (p.update_available) {
+        if (p.update_available && !p.version_locked) {
           parts.push('<button class="btn primary" data-action="update" data-id="' + esc(p.id) + '">更新到 ' + esc(p.latest_version) + '</button>');
         }
         parts.push('<button class="btn" data-action="restart" data-id="' + esc(p.id) + '">重启</button>');
@@ -368,6 +395,33 @@
         setTimeout(loadState, 500);
       })
       .catch(function (err) { toast(err.message, true); });
+  }
+
+  function installSelectedVersion(id) {
+    var p = (state.projects || []).filter(function (item) { return item.id === id; })[0];
+    if (!p) return;
+    var sel = document.querySelector('select[data-version-select="' + id + '"]');
+    var version = sel ? sel.value : '';
+    var label = version || '最新版本';
+    if (p.installed) {
+      var same = version === p.version;
+      uiConfirm(same ? '确定重新安装 ' + p.name + ' ' + label + '？项目会重启。' : '确定将 ' + p.name + ' 切换到 ' + label + '？项目会重启。', {
+        title: same ? '重新安装' : '切换版本', okText: same ? '重新安装' : '切换'
+      }).then(function (ok) { if (ok) doInstallVersion(id, version); });
+    } else {
+      doInstallVersion(id, version);
+    }
+  }
+
+  function doInstallVersion(id, version) {
+    api('/api/projects/' + encodeURIComponent(id) + '/install-version', {
+      method: 'POST',
+      body: JSON.stringify({ version: version })
+    }).then(function () {
+      delete versionSelection[id];
+      toast('已提交：安装 ' + (version || '最新版本'));
+      setTimeout(loadState, 500);
+    }).catch(function (err) { toast(err.message, true); });
   }
 
   function openLogs(id) {
@@ -530,15 +584,40 @@
     $('projectList').addEventListener('click', function (ev) {
       var btn = ev.target.closest('button[data-action]');
       if (!btn) return;
+      if (btn.dataset.action === 'install-version') {
+        installSelectedVersion(btn.dataset.id);
+        return;
+      }
       projectAction(btn.dataset.id, btn.dataset.action);
     });
 
     $('projectList').addEventListener('change', function (ev) {
       var input = ev.target.closest('input[type=radio][name=webuiProject]');
-      if (!input) return;
-      api('/api/webui/active', { method: 'POST', body: JSON.stringify({ project: input.value }) })
-        .then(function () { toast('已设为当前 UI 项目'); loadState(); })
-        .catch(function (err) { toast(err.message, true); loadState(); });
+      if (input) {
+        api('/api/webui/active', { method: 'POST', body: JSON.stringify({ project: input.value }) })
+          .then(function () { toast('已设为当前 UI 项目'); loadState(); })
+          .catch(function (err) { toast(err.message, true); loadState(); });
+        return;
+      }
+      var select = ev.target.closest('select[data-version-select]');
+      if (select) {
+        versionSelection[select.dataset.versionSelect] = select.value;
+        return;
+      }
+      var lock = ev.target.closest('input[data-version-lock]');
+      if (lock) {
+        var locked = lock.checked;
+        api('/api/projects/' + encodeURIComponent(lock.dataset.versionLock) + '/version-lock', {
+          method: 'POST',
+          body: JSON.stringify({ locked: locked })
+        }).then(function () {
+          toast(locked ? '已锁定版本' : '已取消版本锁定');
+          loadState();
+        }).catch(function (err) {
+          toast(err.message, true);
+          loadState();
+        });
+      }
     });
 
     $('backupList').addEventListener('click', function (ev) {

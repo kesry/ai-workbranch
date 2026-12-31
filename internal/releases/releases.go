@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -32,6 +33,8 @@ type Release struct {
 	PublishedAt time.Time `json:"published_at"`
 	Assets      []Asset   `json:"assets"`
 	Body        string    `json:"body"`
+	Prerelease  bool      `json:"prerelease"`
+	Draft       bool      `json:"draft"`
 }
 
 // Client 访问 GitHub API 与下载地址。
@@ -79,6 +82,12 @@ func Proxied(prefix, raw string) string {
 // Latest 查询仓库最新正式版 Release。
 func (c *Client) Latest(ctx context.Context, repo, prefix string) (*Release, error) {
 	raw := "https://api.github.com/repos/" + repo + "/releases/latest"
+	return c.fetchRelease(ctx, repo, prefix, raw)
+}
+
+// Releases 查询仓库的 Release 列表（不包含草稿），按 GitHub 返回顺序（通常新版本在前）。
+func (c *Client) Releases(ctx context.Context, repo, prefix string) ([]*Release, error) {
+	raw := "https://api.github.com/repos/" + repo + "/releases?per_page=100"
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, Proxied(prefix, raw), nil)
 	if err != nil {
 		return nil, err
@@ -95,7 +104,45 @@ func (c *Client) Latest(ctx context.Context, repo, prefix string) (*Release, err
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		return nil, fmt.Errorf("查询 %s 最新版本失败: HTTP %d %s", repo, resp.StatusCode, strings.TrimSpace(string(body)))
+		return nil, fmt.Errorf("查询 %s 发布列表失败: HTTP %d %s", repo, resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+	var releases []*Release
+	if err := json.NewDecoder(resp.Body).Decode(&releases); err != nil {
+		return nil, fmt.Errorf("解析 %s 的 Release 列表失败: %w", repo, err)
+	}
+	out := make([]*Release, 0, len(releases))
+	for _, rel := range releases {
+		if rel != nil && !rel.Draft && rel.TagName != "" {
+			out = append(out, rel)
+		}
+	}
+	return out, nil
+}
+
+// ReleaseByTag 查询指定 tag 的 Release。
+func (c *Client) ReleaseByTag(ctx context.Context, repo, tag, prefix string) (*Release, error) {
+	raw := "https://api.github.com/repos/" + repo + "/releases/tags/" + url.PathEscape(tag)
+	return c.fetchRelease(ctx, repo, prefix, raw)
+}
+
+func (c *Client) fetchRelease(ctx context.Context, repo, prefix, raw string) (*Release, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, Proxied(prefix, raw), nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("User-Agent", "ai-workbranch-gateway")
+	if c.Token != "" {
+		req.Header.Set("Authorization", "Bearer "+c.Token)
+	}
+	resp, err := c.HTTP.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		return nil, fmt.Errorf("查询 %s 的 Release 失败: HTTP %d %s", repo, resp.StatusCode, strings.TrimSpace(string(body)))
 	}
 	var rel Release
 	if err := json.NewDecoder(resp.Body).Decode(&rel); err != nil {

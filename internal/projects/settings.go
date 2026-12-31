@@ -18,6 +18,7 @@ type Override struct {
 	WebUIDisabled      bool   `json:"webui_disabled,omitempty"`
 	WebUIBasicUser     string `json:"webui_basic_user,omitempty"`
 	WebUIBasicPassword string `json:"webui_basic_password,omitempty"`
+	VersionLocked      bool   `json:"version_locked,omitempty"`
 }
 
 // NormalizeRepo 接受 owner/repo 或 https://github.com/owner/repo，返回 owner/repo。
@@ -79,6 +80,7 @@ func (m *Manager) loadOverrides() error {
 		p.repoOverride = ov.Repo
 		p.startCommand = ov.StartCommand
 		p.webuiDisabled = ov.WebUIDisabled
+		p.versionLocked = ov.VersionLocked
 	}
 	return nil
 }
@@ -126,11 +128,12 @@ func (m *Manager) SetOverride(id string, ov Override) (Override, error) {
 		WebUIDisabled:      ov.WebUIDisabled,
 		WebUIBasicUser:     strings.TrimSpace(ov.WebUIBasicUser),
 		WebUIBasicPassword: ov.WebUIBasicPassword,
+		VersionLocked:      ov.VersionLocked,
 	}
 
 	m.overrideMu.Lock()
 	old, hadOld := m.overrides[id]
-	if repo == "" && start == "" && !ov.WebUIDisabled && ov.WebUIBasicUser == "" && ov.WebUIBasicPassword == "" {
+	if repo == "" && start == "" && !ov.WebUIDisabled && ov.WebUIBasicUser == "" && ov.WebUIBasicPassword == "" && !ov.VersionLocked {
 		delete(m.overrides, id)
 	} else {
 		m.overrides[id] = ov
@@ -149,14 +152,27 @@ func (m *Manager) SetOverride(id string, ov Override) (Override, error) {
 	p.mu.Lock()
 	if p.repoOverride != repo {
 		p.latest = nil
+		p.releases = nil
 		p.lastChecked = time.Time{}
 		p.checkErr = ""
 	}
 	p.repoOverride = repo
 	p.startCommand = start
 	p.webuiDisabled = ov.WebUIDisabled
+	p.versionLocked = ov.VersionLocked
 	p.mu.Unlock()
 	return ov, nil
+}
+
+// SetVersionLocked 设置项目是否锁定版本（锁定后不参与自动更新）。
+func (m *Manager) SetVersionLocked(id string, locked bool) error {
+	ov, err := m.GetOverride(id)
+	if err != nil {
+		return err
+	}
+	ov.VersionLocked = locked
+	_, err = m.SetOverride(id, ov)
+	return err
 }
 
 func DefaultStartCommand(def Definition) string {

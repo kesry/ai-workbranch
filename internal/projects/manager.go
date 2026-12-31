@@ -43,33 +43,35 @@ type InstalledInfo struct {
 
 // State 是返回给控制台的项目状态。
 type State struct {
-	ID              string `json:"id"`
-	Name            string `json:"name"`
-	Repo            string `json:"repo"`
-	DefaultRepo     string `json:"default_repo"`
-	RepoURL         string `json:"repo_url"`
-	CustomRepo      bool   `json:"custom_repo"`
-	StartCommand    string `json:"start_command,omitempty"`
-	DefaultStart    string `json:"default_start_command"`
-	CustomStart     bool   `json:"custom_start"`
-	WebUIEnabled    bool   `json:"webui_enabled"`
-	Subpath         string `json:"subpath"`
-	Port            int    `json:"port"`
-	Description     string `json:"description"`
-	Installed       bool   `json:"installed"`
-	Version         string `json:"version,omitempty"`
-	InstalledAt     string `json:"installed_at,omitempty"`
-	Running         bool   `json:"running"`
-	Healthy         bool   `json:"healthy"`
-	Status          string `json:"status"`
-	Busy            string `json:"busy,omitempty"`
-	Progress        string `json:"progress,omitempty"`
-	LatestVersion   string `json:"latest_version,omitempty"`
-	LatestCheckedAt string `json:"latest_checked_at,omitempty"`
-	UpdateAvailable bool   `json:"update_available"`
-	LastError       string `json:"last_error,omitempty"`
-	CheckError      string `json:"check_error,omitempty"`
-	OpenURL         string `json:"open_url"`
+	ID              string   `json:"id"`
+	Name            string   `json:"name"`
+	Repo            string   `json:"repo"`
+	DefaultRepo     string   `json:"default_repo"`
+	RepoURL         string   `json:"repo_url"`
+	CustomRepo      bool     `json:"custom_repo"`
+	StartCommand    string   `json:"start_command,omitempty"`
+	DefaultStart    string   `json:"default_start_command"`
+	CustomStart     bool     `json:"custom_start"`
+	WebUIEnabled    bool     `json:"webui_enabled"`
+	VersionLocked   bool     `json:"version_locked"`
+	Versions        []string `json:"versions,omitempty"`
+	Subpath         string   `json:"subpath"`
+	Port            int      `json:"port"`
+	Description     string   `json:"description"`
+	Installed       bool     `json:"installed"`
+	Version         string   `json:"version,omitempty"`
+	InstalledAt     string   `json:"installed_at,omitempty"`
+	Running         bool     `json:"running"`
+	Healthy         bool     `json:"healthy"`
+	Status          string   `json:"status"`
+	Busy            string   `json:"busy,omitempty"`
+	Progress        string   `json:"progress,omitempty"`
+	LatestVersion   string   `json:"latest_version,omitempty"`
+	LatestCheckedAt string   `json:"latest_checked_at,omitempty"`
+	UpdateAvailable bool     `json:"update_available"`
+	LastError       string   `json:"last_error,omitempty"`
+	CheckError      string   `json:"check_error,omitempty"`
+	OpenURL         string   `json:"open_url"`
 }
 
 type project struct {
@@ -94,6 +96,9 @@ type project struct {
 	repoOverride  string
 	startCommand  string
 	webuiDisabled bool
+	versionLocked bool
+	targetVersion string
+	releases      []*releases.Release
 }
 
 // Manager 管理所有项目。
@@ -274,30 +279,48 @@ func (m *Manager) List() []State {
 			repo = p.repoOverride
 		}
 		st := State{
-			ID:           p.def.ID,
-			Name:         p.def.Name,
-			Repo:         repo,
-			DefaultRepo:  p.def.Repo,
-			RepoURL:      "https://github.com/" + repo,
-			CustomRepo:   p.repoOverride != "",
-			StartCommand: p.startCommand,
-			DefaultStart: DefaultStartCommand(p.def),
-			CustomStart:  p.startCommand != "",
-			WebUIEnabled: !p.webuiDisabled,
-			Subpath:      p.def.Subpath,
-			Port:         p.def.Port,
-			Description:  p.def.Description,
-			Installed:    p.installed != nil,
-			Running:      p.running,
-			Busy:         p.busy,
-			Progress:     p.progress,
-			LastError:    p.lastError,
-			CheckError:   p.checkErr,
-			OpenURL:      p.def.Subpath + "/",
+			ID:            p.def.ID,
+			Name:          p.def.Name,
+			Repo:          repo,
+			DefaultRepo:   p.def.Repo,
+			RepoURL:       "https://github.com/" + repo,
+			CustomRepo:    p.repoOverride != "",
+			StartCommand:  p.startCommand,
+			DefaultStart:  DefaultStartCommand(p.def),
+			CustomStart:   p.startCommand != "",
+			WebUIEnabled:  !p.webuiDisabled,
+			VersionLocked: p.versionLocked,
+			Subpath:       p.def.Subpath,
+			Port:          p.def.Port,
+			Description:   p.def.Description,
+			Installed:     p.installed != nil,
+			Running:       p.running,
+			Busy:          p.busy,
+			Progress:      p.progress,
+			LastError:     p.lastError,
+			CheckError:    p.checkErr,
+			OpenURL:       p.def.Subpath + "/",
 		}
 		if p.installed != nil {
 			st.Version = p.installed.Version
 			st.InstalledAt = p.installed.InstalledAt.Format(time.RFC3339)
+		}
+		seenVersions := map[string]bool{}
+		addVersion := func(v string) {
+			if v == "" || seenVersions[v] {
+				return
+			}
+			seenVersions[v] = true
+			st.Versions = append(st.Versions, v)
+		}
+		for _, rel := range p.releases {
+			addVersion(rel.TagName)
+		}
+		if p.latest != nil {
+			addVersion(p.latest.TagName)
+		}
+		if p.installed != nil {
+			addVersion(p.installed.Version)
 		}
 		if p.latest != nil {
 			st.LatestVersion = p.latest.TagName
@@ -646,6 +669,7 @@ func (m *Manager) Install(id string) error {
 	p.busy = "installing"
 	p.progress = "准备安装…"
 	p.lastError = ""
+	p.targetVersion = ""
 	go m.installAsync(p)
 	return nil
 }
@@ -666,6 +690,35 @@ func (m *Manager) Update(id string) error {
 	}
 	p.busy = "updating"
 	p.progress = "准备更新…"
+	p.lastError = ""
+	p.targetVersion = ""
+	go m.installAsync(p)
+	return nil
+}
+
+// InstallVersion 安装或切换到指定版本；version 为空表示最新版。
+func (m *Manager) InstallVersion(id, version string) error {
+	p, ok := m.projects[id]
+	if !ok {
+		return ErrNotFound
+	}
+	version = strings.TrimSpace(version)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.busy != "" {
+		return ErrBusy
+	}
+	if p.installed == nil {
+		p.busy = "installing"
+		p.progress = "准备安装…"
+	} else {
+		p.busy = "updating"
+		p.progress = "准备切换版本…"
+	}
+	if version != "" {
+		p.progress = "准备安装 " + version + "…"
+	}
+	p.targetVersion = version
 	p.lastError = ""
 	go m.installAsync(p)
 	return nil
@@ -700,6 +753,8 @@ func (m *Manager) Remove(id string) error {
 		p.mu.Lock()
 		p.installed = nil
 		p.latest = nil
+		p.releases = nil
+		p.targetVersion = ""
 		p.busy = ""
 		p.progress = ""
 		p.lastError = ""
@@ -718,8 +773,19 @@ func (m *Manager) installAsync(p *project) {
 		}
 	}()
 	cfg := m.store.Get()
-	p.setProgress("查询最新版本…")
-	rel, err := m.gh.Latest(ctx, m.repoFor(p), cfg.GitHubProxyPrefix)
+	p.mu.Lock()
+	targetVersion := p.targetVersion
+	p.targetVersion = ""
+	p.mu.Unlock()
+	var rel *releases.Release
+	var err error
+	if targetVersion != "" {
+		p.setProgress("查询版本 " + targetVersion + "…")
+		rel, err = m.gh.ReleaseByTag(ctx, m.repoFor(p), targetVersion, cfg.GitHubProxyPrefix)
+	} else {
+		p.setProgress("查询最新版本…")
+		rel, err = m.gh.Latest(ctx, m.repoFor(p), cfg.GitHubProxyPrefix)
+	}
 	if err != nil {
 		m.fail(p, err)
 		return
@@ -882,6 +948,14 @@ func (m *Manager) CheckUpdates(ctx context.Context) error {
 	for _, id := range m.order {
 		p := m.projects[id]
 		rel, err := m.gh.Latest(ctx, m.repoFor(p), cfg.GitHubProxyPrefix)
+		var list []*releases.Release
+		var listErr error
+		if err == nil {
+			list, listErr = m.gh.Releases(ctx, m.repoFor(p), cfg.GitHubProxyPrefix)
+			if listErr != nil {
+				m.logger.Printf("[%s] 查询版本列表失败: %v", id, listErr)
+			}
+		}
 		p.mu.Lock()
 		if err != nil {
 			p.checkErr = err.Error()
@@ -892,12 +966,16 @@ func (m *Manager) CheckUpdates(ctx context.Context) error {
 			continue
 		}
 		p.latest = rel
+		if listErr == nil {
+			p.releases = list
+		}
 		p.lastChecked = time.Now()
 		p.checkErr = ""
 		installed := p.installed
 		busy := p.busy
+		locked := p.versionLocked
 		p.mu.Unlock()
-		if installed != nil && busy == "" && cfg.AutoUpdate && releases.IsNewer(rel.TagName, installed.Version) {
+		if installed != nil && busy == "" && cfg.AutoUpdate && !locked && releases.IsNewer(rel.TagName, installed.Version) {
 			if err := m.Update(id); err != nil {
 				m.logger.Printf("[%s] 自动更新启动失败: %v", id, err)
 			}
@@ -921,7 +999,7 @@ func (m *Manager) AutoUpdatePending() {
 	for _, id := range m.order {
 		p := m.projects[id]
 		p.mu.Lock()
-		should := p.installed != nil && p.latest != nil && p.busy == "" &&
+		should := p.installed != nil && p.latest != nil && p.busy == "" && !p.versionLocked &&
 			releases.IsNewer(p.latest.TagName, p.installed.Version)
 		p.mu.Unlock()
 		if should {

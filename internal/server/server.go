@@ -178,6 +178,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /webui/open", s.handleOpenWebUILink)
 	s.mux.HandleFunc("POST /api/check-updates", s.requireAuth(s.handleCheckUpdates))
 	s.mux.HandleFunc("POST /api/projects/{id}/{action}", s.requireAuth(s.handleProjectAction))
+	s.mux.HandleFunc("POST /api/projects/{id}/install-version", s.requireAuth(s.handleInstallVersion))
+	s.mux.HandleFunc("POST /api/projects/{id}/version-lock", s.requireAuth(s.handleVersionLock))
 	s.mux.HandleFunc("GET /api/projects/{id}/logs", s.requireAuth(s.handleLogs))
 	s.mux.HandleFunc("GET /api/projects/{id}/settings", s.requireAuth(s.handleGetProjectSettings))
 	s.mux.HandleFunc("PUT /api/projects/{id}/settings", s.requireAuth(s.handlePutProjectSettings))
@@ -421,6 +423,38 @@ func (s *Server) handleProjectAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusAccepted, map[string]any{"ok": true})
+}
+
+func (s *Server) handleInstallVersion(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	var req struct {
+		Version string `json:"version"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "请求格式错误"})
+		return
+	}
+	if err := s.pm.InstallVersion(id, req.Version); err != nil {
+		writeJSON(w, statusForError(err), map[string]any{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusAccepted, map[string]any{"ok": true})
+}
+
+func (s *Server) handleVersionLock(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	var req struct {
+		Locked bool `json:"locked"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "请求格式错误"})
+		return
+	}
+	if err := s.pm.SetVersionLocked(id, req.Locked); err != nil {
+		writeJSON(w, statusForError(err), map[string]any{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "locked": req.Locked})
 }
 
 func statusForError(err error) int {

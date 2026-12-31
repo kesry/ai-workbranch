@@ -119,3 +119,52 @@ func TestStopPersistsStoppedState(t *testing.T) {
 		t.Fatal("手动停止后应持久化 stopped 状态")
 	}
 }
+
+func TestVersionLockAndVersionsList(t *testing.T) {
+	dataDir := t.TempDir()
+	writeStateFile(t, dataDir, "workbuddy2api-hub", InstalledInfo{
+		Version:     "v1",
+		AssetName:   "test.zip",
+		InstalledAt: time.Now(),
+	})
+	store, err := config.NewStore(filepath.Join(dataDir, "config.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := NewManager(dataDir, store, releases.NewClient())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.SetVersionLocked("workbuddy2api-hub", true); err != nil {
+		t.Fatal(err)
+	}
+	ov, err := m.GetOverride("workbuddy2api-hub")
+	if err != nil || !ov.VersionLocked {
+		t.Fatalf("版本锁定未保存: %+v %v", ov, err)
+	}
+	p := m.projects["workbuddy2api-hub"]
+	p.mu.Lock()
+	p.latest = &releases.Release{TagName: "v2"}
+	p.releases = []*releases.Release{{TagName: "v2"}, {TagName: "v0"}}
+	p.mu.Unlock()
+	states := m.List()
+	var state State
+	for _, st := range states {
+		if st.ID == "workbuddy2api-hub" {
+			state = st
+		}
+	}
+	if !state.VersionLocked {
+		t.Fatal("状态应包含版本锁定")
+	}
+	if len(state.Versions) != 3 || state.Versions[0] != "v2" || state.Versions[1] != "v0" || state.Versions[2] != "v1" {
+		t.Fatalf("版本列表错误: %+v", state.Versions)
+	}
+	if err := m.SetVersionLocked("workbuddy2api-hub", false); err != nil {
+		t.Fatal(err)
+	}
+	ov, err = m.GetOverride("workbuddy2api-hub")
+	if err != nil || ov.VersionLocked {
+		t.Fatalf("取消版本锁定失败: %+v %v", ov, err)
+	}
+}
